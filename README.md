@@ -57,7 +57,7 @@ nenhuma chave real**.
 | | Endereço |
 |---|---|
 | produto (`$WEB`) | `http://localhost:8000` |
-| API de parceiros (`$API`) | `http://localhost:8000/api/partner` |
+| API de parceiros (`$API`) | `http://localhost:8000` — as três rotas vivem sob `/api/partner`, então a listagem é `$API/api/partner/events` |
 | gateway simulado | `http://localhost:8099` (as cobranças recebidas ficam em `GET /cobrancas`) |
 
 As portas são parametrizáveis (`WEB_PORT`, `GATEWAY_PORTA`, `DB_PORT`) — ver
@@ -235,7 +235,13 @@ como exemplo, porque era invisível lendo o contrato: os comandos gravavam a ses
 `/tmp/orgA.txt` — o mesmo arquivo para todo mundo —, e três avaliadores rodando ao mesmo
 tempo sobrescreviam o cookie uns dos outros. O sintoma apareceu como "a sessão deixou de
 valer" no meio da avaliação, e podia muito bem ter sido lido como defeito de produto.
-Corrigidos nas PRs #14 e #16, cada comando corrigido rodado de verdade antes do commit.
+Corrigidos nas PRs #14 e #17, cada comando corrigido rodado de verdade antes do commit.
+
+Depois do último merge, o fluxo foi rodado do zero, a partir de um clone limpo: **86
+verificações, 0 falhas**; gates verdes (lint + 149 testes); e, depois de derrubar, nenhuma
+porta respondendo e nenhum container do projeto vivo. As saídas cruas das duas levas de
+avaliação e dessa verificação estão em
+[`docs/evidencias/avaliacao-e-verificacao-final.md`](docs/evidencias/avaliacao-e-verificacao-final.md).
 
 ### Sobre o harness
 
