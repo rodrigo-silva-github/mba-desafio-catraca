@@ -109,10 +109,12 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
   check-in, um por vez, com: um código inexistente (`ZZZZZZZZ`); um `pending` (C2); repetir C1 depois
   de já usado. Em E3 (cancelado), abrir a página.
   ```
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=ZZZZZZZZ' | grep -o 'Ingresso inválido para este evento'
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C2'       | grep -o 'Ingresso não confirmado'
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'       | grep -o 'Entrada liberada'
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'       | grep -o 'Ingresso já utilizado'
+  # `-d` já implica POST. NÃO use `-X POST` junto de `-L`: o curl reusa o POST no alvo do
+  # redirect 303 (a página de gestão, uma rota GET) e a resposta vira 405, sem a mensagem.
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d 'codigo=ZZZZZZZZ' "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Ingresso inválido para este evento'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C2"       "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Ingresso não confirmado'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C1"       "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Entrada liberada'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C1"       "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Ingresso já utilizado'
   curl -s -b /tmp/catraca-f6-cookA.txt "$WEB/organizador/eventos/$E3" | grep -o 'Evento cancelado'
   ```
 - **Esperado:** exatamente, na ordem pedida: `Ingresso inválido para este evento`, `Ingresso não
@@ -123,9 +125,9 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
 ### F6-C2 — Check-in de um `confirmed` grava `checkedIn` e o painel conta Check-ins 1
 - **Comando / efeito observável:** submeter C1 (confirmed); consultar o ingresso pela API e o painel.
   ```
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C1" "$WEB/organizador/eventos/$E1/check-in"
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T1" | jq '.checkedIn'   # true
-  docker compose exec -T db psql -U catraca -d catraca -c "select check_in_em from ingressos where codigo='C1';"
+  docker compose exec -T db psql -U catraca -d catraca -c "select check_in_em from ingressos where codigo='$C1';"
   ```
 - **Esperado:** `checkedIn` vira `true`; `check_in_em` deixa de ser NULL; `status` continua
   `confirmed`; o painel de E1 passa a mostrar **Check-ins 1** (e Confirmados inalterado).
@@ -134,8 +136,8 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
 ### F6-C3 — O mesmo código não libera duas vezes
 - **Comando / efeito observável:** submeter C1 duas vezes seguidas.
   ```
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Entrada liberada'
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Ingresso já utilizado'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C1" "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Entrada liberada'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C1" "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Ingresso já utilizado'
   ```
 - **Esperado:** a primeira resposta é `Entrada liberada`; a segunda é `Ingresso já utilizado`; o
   painel **continua** mostrando Check-ins 1 (o timestamp não é reescrito).
@@ -144,8 +146,8 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
 ### F6-C4 — `pending` responde "Ingresso não confirmado" e não é marcado
 - **Comando / efeito observável:** submeter C2 (pending).
   ```
-  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C2' | grep -o 'Ingresso não confirmado'
-  docker compose exec -T db psql -U catraca -d catraca -c "select status, check_in_em from ingressos where codigo='C2';"
+  curl -sL -b /tmp/catraca-f6-cookA.txt -d "codigo=$C2" "$WEB/organizador/eventos/$E1/check-in" | grep -o 'Ingresso não confirmado'
+  docker compose exec -T db psql -U catraca -d catraca -c "select status, check_in_em from ingressos where codigo='$C2';"
   ```
 - **Esperado:** mensagem `Ingresso não confirmado`; no banco, `check_in_em` continua NULL e o
   `status` continua `pending` (não é marcado como utilizado).
@@ -171,7 +173,7 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
 > Cross-feature da aresta E10 (F2→F6). **Pressupõe F2 na `main`.** Verificável na onda 3.
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/catraca-f6-cookB.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' -w '\n%{http_code}\n'
+  curl -s -b /tmp/catraca-f6-cookB.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d "codigo=$C1" -w '\n%{http_code}\n'
   ```
 - **Esperado:** recusa (o formulário não é servido / a mensagem de sucesso `Entrada liberada` **não**
   aparece); nenhum dado de E1 vaza no corpo além do que R13 permite. O `checkedIn` de C1 não muda.
