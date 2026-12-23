@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import uuid
 
 import httpx
@@ -50,9 +51,12 @@ from catraca.features.eventos import servico as eventos_servico  # noqa: E402
 from catraca.features.painel import servico as painel_servico  # noqa: E402
 
 from apoio import (  # noqa: E402
+    CARTAO_APROVA_RAPIDO,
     ORGANIZADOR_A,
     ORGANIZADOR_B,
     PARTICIPANTE,
+    criar_e_publicar,
+    editar,
     entrar,
 )
 
@@ -157,6 +161,16 @@ def _contagem_no_banco(banco, evento_id: str, status: str) -> int:
         "select count(*) as n from ingressos where evento_id = %s and status = %s",
         (evento_id, status),
     )["n"]
+
+
+def _esperar_confirmados(banco, evento_id: str, alvo: int, limite: float = 25.0) -> None:
+    """Espera o gateway confirmar ingressos do evento (o pagamento é assíncrono, R06/R08)."""
+    fim = time.monotonic() + limite
+    while time.monotonic() < fim:
+        if _contagem_no_banco(banco, evento_id, INGRESSO_CONFIRMADO) >= alvo:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"o evento {evento_id} não chegou a {alvo} confirmados em {limite}s")
 
 
 # --------------------------------------------------- F8: evento novo, seis zeros
@@ -374,6 +388,44 @@ def test_f8_x17_apos_cancelamento_semeado_confirmados_viram_estornados(conexao, 
     assert depois.pendentes == 0
     assert depois.estornados == 3, "os confirmados de antes viram estornados (R11)"
     assert depois.vagas_disponiveis == 0, "evento cancelado: nenhuma vaga (R05)"
+
+
+# ------------------------------- F8-C2 / X16 pelo fluxo real: três compras na vitrine
+
+
+def test_x16_receita_de_tres_compras_reais_na_vitrine(base_url, banco) -> None:
+    """X16 ponta a ponta: R$ 100 + R$ 100 + R$ 150 comprados de verdade → R$ 350,00.
+
+    Sobe as três compras pela vitrine (F4/F3, já na `main`) com o preço do evento mudando
+    no meio, espera o gateway confirmar e lê o painel. Prova que a receita usa o preço
+    gravado em cada compra, não o preço atual do evento (R03, R12).
+    """
+    with cliente(base_url) as organizador, cliente(base_url) as participante:
+        entrar(organizador, *ORGANIZADOR_A)
+        evento = criar_e_publicar(
+            organizador, nome=f"X16 real {uuid.uuid4().hex[:6]}", lotacao=10, preco="100,00"
+        )
+
+        entrar(participante, *PARTICIPANTE)
+        # 1ª e 2ª compras a R$ 100.
+        for alvo in (1, 2):
+            compra = participante.post(f"/eventos/{evento}/compras", data={"cartao": CARTAO_APROVA_RAPIDO})
+            assert compra.status_code == 303, compra.text[:200]
+            _esperar_confirmados(banco, evento, alvo)
+
+        # O organizador muda o preço entre as compras: R$ 100 → R$ 150.
+        assert editar(organizador, evento, preco="150,00").status_code == 303
+
+        # 3ª compra a R$ 150.
+        compra = participante.post(f"/eventos/{evento}/compras", data={"cartao": CARTAO_APROVA_RAPIDO})
+        assert compra.status_code == 303, compra.text[:200]
+        _esperar_confirmados(banco, evento, 3)
+
+        # O preço atual do evento já é R$ 150; a receita somada é 100 + 100 + 150.
+        pagina = organizador.get(f"/organizador/eventos/{evento}")
+        assert pagina.status_code == 200
+        assert 'data-painel="confirmados">3' in pagina.text
+        assert "R$ 350,00" in pagina.text, "nunca 150 × 3 = R$ 450,00"
 
 
 # --------------------------------------------------- X15 (E15 F1→F8): painel do dono
