@@ -29,7 +29,7 @@
    - Arquivos tocados: `app/catraca/templates/organizador/_painel.html`.
    - Comando que comprova:
      ```
-     curl -s -b cookA "$WEB/organizador/eventos/$E1" | grep -Eo '(Confirmados|Pendentes|Check-ins|Vagas disponíveis|Receita|Estornados)[^<]*</[^>]+>[^<]*<[^>]+>[^<]*'
+     curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E1" | grep -Eo '(Confirmados|Pendentes|Check-ins|Vagas disponíveis|Receita|Estornados)[^<]*</[^>]+>[^<]*<[^>]+>[^<]*'
      ```
 
 3. **Garantir o preço vigente por compra na receita.**
@@ -48,7 +48,7 @@
    - Comando que comprova:
      ```
      docker compose exec -T db psql -U catraca -d catraca -c "select status,count(*) from ingressos where evento_id='<E3>' group by status;"
-     curl -s -b cookA "$WEB/organizador/eventos/$E3" | grep -o 'Estornados'
+     curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E3" | grep -o 'Estornados'
      ```
 
 5. **Aplicar o escopo de dono e escrever os testes.**
@@ -58,7 +58,7 @@
    - Comando que comprova:
      ```
      docker compose --profile testes run --rm testes pytest -q /testes/test_f8_painel.py && ./scripts/gates.sh
-     curl -s -b cookB "$WEB/organizador/eventos/$E1" | grep -c 'Confirmados'   # 0 (não vê o painel de A)
+     curl -s -b /tmp/catraca-f8-cookB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Confirmados'   # 0 (não vê o painel de A)
      ```
 
 ## Definition of Done desta feature

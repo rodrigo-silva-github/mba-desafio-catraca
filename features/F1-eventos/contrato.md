@@ -26,10 +26,13 @@
    ```
 3. Sessão do organizador A num cookie jar (usada em vários itens):
    ```
-   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f1-orgA.txt -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" \
      -o /dev/null -w '%{http_code}\n'          # 303
    ```
+   Os arquivos de cookie (`/tmp/catraca-f1-*.txt`) são **privados desta feature de propósito**:
+   assim a avaliação de F1 não colide com a de outra feature — nem com outra execução de F1 —
+   rodando ao mesmo tempo na mesma máquina.
 4. Acesso ao banco para inspeção:
    ```
    psql_catraca() { docker compose exec -T db psql -U catraca -d catraca -c "$1"; }
@@ -44,7 +47,7 @@
 ### F1-C1 — Criar evento grava `draft` e não aparece na vitrine nem na API
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' \
     -o /dev/null -w '%{http_code}\n'
@@ -59,12 +62,12 @@
 ### F1-C2 — Data de início no passado é rejeitada, na criação e na edição
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=Passado' --data-urlencode 'inicio=2020-01-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=1' --data-urlencode 'preco=10.00' \
     -o /dev/null -w '%{http_code}\n'
   psql_catraca "select count(*) from eventos where nome='Passado';"
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2020-01-01T20:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' \
     -o /dev/null -w '%{http_code}\n'
@@ -77,10 +80,10 @@
 ### F1-C3 — Lotação 0 ou preço 0 é rejeitado
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=SemVaga' --data-urlencode 'inicio=2027-02-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=0' --data-urlencode 'preco=10.00' -o /dev/null -w '%{http_code}\n'
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=DeGraca' --data-urlencode 'inicio=2027-02-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=0' -o /dev/null -w '%{http_code}\n'
   psql_catraca "select count(*) from eventos where nome in ('SemVaga','DeGraca');"
@@ -91,7 +94,7 @@
 ### F1-C4 — Publicar torna `published` e o evento passa a aparecer na vitrine e na API
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null -w '%{http_code}\n'
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null -w '%{http_code}\n'
   psql_catraca "select status from eventos where id='$E1';"
   curl -s "$WEB/" | grep -c 'Jazz no Porão'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq '.[]|select(.name=="Jazz no Porão")|.id'
@@ -104,11 +107,11 @@
   de uma compra pendente/confirmada ocupando vaga)
   ```
   # com E1 published, faça 2 compras (vitrine ou API) para ocupar 2 vagas
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
   psql_catraca "select lotacao from eventos where id='$E1';"       # continua 2
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=3' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
   psql_catraca "select lotacao from eventos where id='$E1';"       # 3
@@ -132,17 +135,22 @@
 ### F1-C7 — Cada evento tem URL própria de gestão, que hospeda todas as ações
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -Ei 'editar|publicar|cancelar|check-?in|painel'
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'
+  # E1 está PUBLISHED: a página hospeda editar/cancelar/check-in/painel. O bloco "publicar" só
+  # existe em rascunho (ver X11), então não faz sentido procurá-lo aqui. Conferimos as ações
+  # que a URL própria realmente serve nesse estado:
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" \
+    | grep -Eo '/organizador/eventos/[^"]*/(editar|cancelar|check-in|publicar)'
   ```
-- **Esperado:** `200`; o HTML contém os blocos de edição/publicação/cancelamento/check-in/painel — é a
-  **mesma** página de gestão do evento. (R04)
-- **Evidência a arquivar:** código HTTP e o trecho de HTML com os cinco blocos.
+- **Esperado:** `200`; o HTML traz os blocos de edição, cancelamento e check-in (e, com F8 na
+  `main`, o painel) — é a **mesma** página de gestão do evento. O bloco de publicação só aparece em
+  evento `draft`. (R04)
+- **Evidência a arquivar:** código HTTP e o trecho de HTML com os blocos presentes no estado.
 
 ### X01 — E01 F2→F1 (sessão do organizador na página de gestão)
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'      # logado: ≥1 (form)
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'      # logado: ≥1 (form)
   curl -s "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'             # deslogado
   curl -s "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'                    # deslogado: 0
   ```
@@ -180,9 +188,9 @@
 - **Comando / efeito observável:** (verificável a partir da **onda 3** para o check-in; a variante de
   evento cancelado depende de F7, onda 4)
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -Eio 'codigo|check-?in'
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" | grep -Eio 'codigo|check-?in'
   # em evento cancelado (após F7):
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$EC" | grep -c 'Evento cancelado'
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$EC" | grep -c 'Evento cancelado'
   ```
 - **Esperado:** a página de gestão contém o formulário de check-in (campo de código); em evento
   cancelado aparece `Evento cancelado` no lugar do campo (ou o campo fica e vale a lista de R10).
@@ -192,10 +200,12 @@
 ### X11 — E11 F1→F7 (só evento publicado pode ser cancelado)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT/publicar" -o /dev/null   # garanta que $DRAFT é draft
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT/cancelar" -o /dev/null -w '%{http_code}\n'
+  # $DRAFT é um evento em rascunho: criado e NÃO publicado. Confirme o status ANTES de tentar
+  # cancelar — publicá-lo antes tornaria o evento `published` e o item se contradiria.
+  psql_catraca "select status from eventos where id='$DRAFT';"                       # draft
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT/cancelar" -o /dev/null -w '%{http_code}\n'
   psql_catraca "select status from eventos where id='$DRAFT';"                       # continua draft
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'  # published: 303
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'  # published: 303
   ```
 - **Esperado:** cancelar um `draft` → `400` e status segue `draft`; cancelar um `published` → `303`
   e `status=cancelled`. Depende de F7 (onda 4). (R02, R11)
@@ -204,7 +214,7 @@
 ### X15 — E15 F1→F8 (o painel aparece na mesma página de gestão)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F8)
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -Ei 'confirmados|pendentes|receita|estornados'
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" | grep -Ei 'confirmados|pendentes|receita|estornados'
   ```
 - **Esperado:** a mesma página de `GET /organizador/eventos/{id}` traz o bloco do painel, para o organizador
   dono. Depende de F8 (onda 4). (R04, R12)

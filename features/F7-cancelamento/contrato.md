@@ -15,7 +15,9 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 - Endereços: `$WEB=http://localhost:8000`; `$API=http://localhost:8000`; página de gestão em
   `$WEB/organizador/eventos/{id}` (R04).
 - Contas da seed: organizador A, organizador B (e participante). Chave da API em `$KEY`. Sessões em
-  `cookA`/`cookB`.
+  `/tmp/catraca-f7-cookA.txt`/`/tmp/catraca-f7-cookB.txt`.
+- Os arquivos de cookie (`/tmp/catraca-f7-*.txt`) são **privados desta feature de propósito**: assim a
+  avaliação de F7 não colide com a de outra feature — nem com outra execução de F7 — na mesma máquina.
 - Estado de partida (segue o Fluxo do avaliador, passo 12): evento **E3** publicado (lotação 5,
   R$ 50,00). Antes de cancelar: comprar E3 pela API com cartão `…0003` (lento, aprovado) → **T5**; e com
   cartão `…0001` → **T6** (código **C6**), esperando T6 ficar `confirmed`.
@@ -25,7 +27,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 ### F7-C1 — Cancelar tira da vitrine e da API; compra posterior dá `404 event_not_available`
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
+  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E3\"))"   # []
   curl -s "$WEB/" | grep -c '<E3 na vitrine>'                                                  # 0
   curl -s -w '\n%{http_code}\n' -X POST "$API/api/partner/events/$E3/purchases" \
@@ -52,8 +54,8 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 ### F7-C3 — Irreversível: não edita nem republica
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'   # recusa
-  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'                # recusa
+  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'   # recusa
+  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'                # recusa
   docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E3>';"               # cancelled
   ```
 - **Esperado:** edição e publicação recusadas; o evento permanece `cancelled`; o botão de editar não
@@ -63,7 +65,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 ### F7-C4 — Só o organizador dono cancela
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookB -X POST "$WEB/organizador/eventos/$E4/cancelar" -w '\n%{http_code}\n'   # E4 é de A → recusa
+  curl -s -b /tmp/catraca-f7-cookB.txt -X POST "$WEB/organizador/eventos/$E4/cancelar" -w '\n%{http_code}\n'   # E4 é de A → recusa
   docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E4>';"  # published
   ```
 - **Esperado:** B recebe recusa; o evento de A permanece `published` e nenhum dado de A vaza.
@@ -73,7 +75,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 > Cross-feature da aresta E11 (F1→F7). **Pressupõe F1 na `main`.** Verificável na onda 4.
 - **Comando / efeito observável:** com um evento **E_DRAFT** (rascunho), tentar cancelar.
   ```
-  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E_DRAFT/cancelar" -w '\n%{http_code}\n'   # recusa
+  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E_DRAFT/cancelar" -w '\n%{http_code}\n'   # recusa
   docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E_DRAFT>';"  # draft
   ```
 - **Esperado:** cancelar rascunho é recusado; o evento continua `draft` e nem aparece na vitrine/API.
@@ -107,7 +109,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 > Cross-feature da aresta E14 (F2→F7). **Pressupõe F2 na `main`.** Verificável na onda 4.
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookB -X POST "$WEB/organizador/eventos/$E1/cancelar" -w '\n%{http_code}\n'   # recusa
+  curl -s -b /tmp/catraca-f7-cookB.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -w '\n%{http_code}\n'   # recusa
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E1\")) | length"  # 1
   ```
 - **Esperado:** B recebe recusa; E1 (de A) continua publicado e presente na API.

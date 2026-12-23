@@ -22,22 +22,25 @@
    ORG_A_EMAIL=ana.organizadora@catraca.dev; ORG_A_SENHA=organizador123
    ORG_B_EMAIL=bruno.organizador@catraca.dev; ORG_B_SENHA=organizador123
    PART_EMAIL=paula.participante@catraca.dev;  PART_SENHA=participante123
-   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f4-orgA.txt -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" -o /dev/null
-   curl -s -c /tmp/part.txt -b /tmp/part.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f4-part.txt -b /tmp/catraca-f4-part.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null
    ```
+   Os arquivos de cookie (`/tmp/catraca-f4-*.txt`) são **privados desta feature de propósito**: assim
+   a avaliação de F4 não colide com a de outra feature — nem com outra execução de F4 — rodando ao
+   mesmo tempo na mesma máquina.
 3. Helpers usados nos itens:
    ```
    psql_catraca() { docker compose exec -T db psql -U catraca -d catraca -c "$1"; }
    novo_evento() {  # $1=lotacao $2=preco $3=nome ; usa o organizador A; imprime o id
      local loc id
-     loc=$(curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
+     loc=$(curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos" \
        --data-urlencode "nome=$3" --data-urlencode "inicio=2027-06-01T20:00" \
        --data-urlencode "local=Bar" --data-urlencode "lotacao=$1" --data-urlencode "preco=$2" \
        -o /dev/null -w '%{redirect_url}')
      id=$(echo "$loc" | grep -o 'evt_[A-Za-z0-9]*' | head -1)
-     curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$id/publicar" -o /dev/null
+     curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$id/publicar" -o /dev/null
      echo "$id"
    }
    compra_api() {  # $1=evento $2=cartao -> ticketId
@@ -48,6 +51,15 @@
    status_ticket() { curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$1" | jq -r .status; }
    vagas_livres() {  # $1=evento
      curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -r '.[]|select(.id=="'$1'")|.availableSeats'; }
+   espera_status() {  # $1=ticket $2=alvo $3=limite_s — consulta até virar (teto generoso)
+     local fim=$(( $(date +%s) + $3 )) s
+     while :; do
+       s=$(status_ticket "$1")
+       [ "$s" = "$2" ] && { echo "$s"; return 0; }
+       [ "$(date +%s)" -ge "$fim" ] && { echo "$s (não virou $2 em $3 s)"; return 1; }
+       sleep 0.5
+     done
+   }
    ```
 4. Gates (fecham a feature):
    ```
@@ -60,10 +72,10 @@
 - **Comando / efeito observável:**
   ```
   E1=$(novo_evento 2 100.00 "Jazz no Porão")
-  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E1/compras" \
+  curl -s -b /tmp/catraca-f4-part.txt -X POST "$WEB/eventos/$E1/compras" \
     --data-urlencode 'cartao=4000000000000003' -o /dev/null -w '%{http_code} %{redirect_url}\n'   # 303 /meus-ingressos
   psql_catraca "select id,codigo,status,preco_centavos from ingressos where evento_id='$E1';"
-  curl -s -b /tmp/part.txt "$WEB/meus-ingressos" | grep -Eo 'Jazz no Porão|Pendente|[A-Z0-9]{8}' | sort -u
+  curl -s -b /tmp/catraca-f4-part.txt "$WEB/meus-ingressos" | grep -Eo 'Jazz no Porão|Pendente|[A-Z0-9]{8}' | sort -u
   ```
 - **Esperado:** compra aceita (`303` para `/meus-ingressos`, por isso `0003` — não confirma nos primeiros
   segundos); o ingresso no banco tem `status=pending`, código de 8 caracteres e a vaga ocupada; "Meus
@@ -91,7 +103,7 @@
   E3=$(novo_evento 1 10.00 "Ultima Vaga")
   T=$(compra_api $E3 4000000000000001); sleep 6                        # ocupa a única vaga
   curl -s "$WEB/" | grep -c 'Ingressos esgotados'                      # ≥1
-  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E3/compras" \
+  curl -s -b /tmp/catraca-f4-part.txt -X POST "$WEB/eventos/$E3/compras" \
     --data-urlencode 'cartao=4000000000000001' -o /dev/null -w '%{http_code}\n'   # 409
   ```
 - **Esperado:** a vitrine traz `Ingressos esgotados` para o evento lotado e a tentativa de compra recebe
@@ -124,12 +136,21 @@
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
   E5=$(novo_evento 5 10.00 "Vai Cancelar")
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E5/cancelar" -o /dev/null
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E5/cancelar" -o /dev/null
   psql_catraca "select status from eventos where id='$E5';"                 # cancelled
-  psql_catraca "select greatest(0, lotacao - (select count(*) from ingressos t where t.evento_id='$E5' and t.status in ('pending','confirmed'))) from eventos where id='$E5';"
+  # `vagas_disponiveis` é DERIVADA (R05): cancelado → 0, sem olhar a lotação. Aqui chamamos a
+  # MESMA função do produto em vez de recriar a conta em SQL — uma conta `lotação − ocupadas`
+  # escrita à mão esquece a regra do cancelado e imprime 5, dando veredito falso.
+  docker compose exec -T app python3 -c "
+  from catraca.db import conexao
+  from catraca.features.eventos.servico import carregar_evento
+  from catraca.features.compra.inventario import vagas_disponiveis
+  with conexao() as conn:
+      print(vagas_disponiveis(conn, carregar_evento(conn, '$E5')))
+  "                                                                          # 0
   ```
-- **Esperado:** para evento `cancelled`, `vagas_disponiveis` é `0` (não a conta de lotação). Depende de
-  F7 (onda 4). (R05, R11)
+- **Esperado:** para evento `cancelled`, `vagas_disponiveis` é `0` — não a conta `lotação − ocupadas`
+  (que daria `5`). Depende de F7 (onda 4). (R05, R11)
 - **Evidência a arquivar:** o status e a disponibilidade `0`.
 
 ### F4-C6 — O preço gravado no ingresso é o vigente no momento da compra
@@ -137,7 +158,7 @@
   ```
   E6=$(novo_evento 5 100.00 "Preco Vigente")
   compra_api $E6 4000000000000001 >/dev/null                      # grava 10000
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E6/editar" \
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E6/editar" \
     --data-urlencode 'nome=Preco Vigente' --data-urlencode 'inicio=2027-06-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=150.00' -o /dev/null
   compra_api $E6 4000000000000001 >/dev/null                      # grava 15000
@@ -163,12 +184,12 @@
 - **Comando / efeito observável:**
   ```
   E8=$(novo_evento 3 10.00 "Jazz X03")
-  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E8/compras" --data-urlencode 'cartao=4000000000000001' -o /dev/null
-  curl -s -b /tmp/part.txt "$WEB/meus-ingressos" | grep -c 'Jazz X03'                  # ≥1
+  curl -s -b /tmp/catraca-f4-part.txt -X POST "$WEB/eventos/$E8/compras" --data-urlencode 'cartao=4000000000000001' -o /dev/null
+  curl -s -b /tmp/catraca-f4-part.txt "$WEB/meus-ingressos" | grep -c 'Jazz X03'                  # ≥1
   # outro participante:
-  curl -s -c /tmp/outro.txt -X POST "$WEB/criar-conta" \
+  curl -s -c /tmp/catraca-f4-outro.txt -X POST "$WEB/criar-conta" \
     --data-urlencode 'nome=Zoe' --data-urlencode 'email=zoe@example.com' --data-urlencode 'senha=x1234567' -o /dev/null
-  curl -s -b /tmp/outro.txt "$WEB/meus-ingressos" | grep -c 'Jazz X03'                  # 0
+  curl -s -b /tmp/catraca-f4-outro.txt "$WEB/meus-ingressos" | grep -c 'Jazz X03'                  # 0
   ```
 - **Esperado:** o ingresso aparece para quem comprou e **não** para outro participante. (R09)
 - **Evidência a arquivar:** as duas contagens.
@@ -188,12 +209,15 @@
 - **Comando / efeito observável:** (status na **onda 2**; a parte do painel, na **onda 4**)
   ```
   E10=$(novo_evento 5 100.00 "Jazz X05"); T=$(compra_api $E10 4000000000000001)
-  sleep 5; status_ticket $T                                                     # confirmed
+  # `…0001` aprova com atraso de 2–5 s + a volta do callback: um `sleep 5` fixo cai na borda.
+  # Consultamos até virar, com teto folgado (prova a transição, não a latência exata).
+  espera_status $T confirmed 15                                                 # confirmed
   psql_catraca "select count(*) from ingressos where evento_id='$E10' and status='confirmed';"   # 1
-  # (painel — onda 4): curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E10" | grep -i 'confirmados'
+  # (painel — onda 4): curl -s -b /tmp/catraca-f4-orgA.txt "$WEB/organizador/eventos/$E10" | grep -i 'confirmados'
   ```
-- **Esperado:** com o final `0001`, o ingresso sai de `pending` para `confirmed` em até 5 s e conta em
-  Confirmados. (R08, R12)
+- **Esperado:** com o final `0001`, o ingresso **transiciona** de `pending` para `confirmed` e conta em
+  Confirmados. A janela de 2–5 s é a do atraso do gateway; o comando prova a transição com folga.
+  (R08, R12)
 - **Evidência a arquivar:** o status e a contagem.
 
 ### X07 — E07 F4→F5 (compra pela API consome uma vaga)
@@ -211,12 +235,12 @@
 - **Comando / efeito observável:** (verificável a partir da **onda 3**, depois do merge de F6)
   ```
   E12=$(novo_evento 3 10.00 "Jazz X09")
-  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E12/compras" --data-urlencode 'cartao=4000000000000001' -o /dev/null
+  curl -s -b /tmp/catraca-f4-part.txt -X POST "$WEB/eventos/$E12/compras" --data-urlencode 'cartao=4000000000000001' -o /dev/null
   sleep 6
   C=$(psql_catraca "select codigo from ingressos where evento_id='$E12' order by criado_em desc limit 1;" | ...)  # extraia o código
   EB=$(novo_evento 3 10.00 "Outro Evento")
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E12/check-in" --data-urlencode "codigo=$C"   # Entrada liberada
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$EB/check-in" --data-urlencode "codigo=$C"    # Ingresso inválido para este evento
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E12/check-in" --data-urlencode "codigo=$C"   # Entrada liberada
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$EB/check-in" --data-urlencode "codigo=$C"    # Ingresso inválido para este evento
   ```
 - **Esperado:** o mesmo código exibido em "Meus ingressos" libera a entrada no evento dele e é recusado no
   check-in de outro evento. Depende de F6 (onda 3). (R09, R10)
@@ -229,7 +253,7 @@
   A=$(compra_api $E13 4000000000000001); sleep 6      # confirmed
   B=$(compra_api $E13 4000000000000004)               # pending (callback lento/recusa)
   D=$(compra_api $E13 4000000000000002); sleep 6      # declined
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E13/cancelar" -o /dev/null
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E13/cancelar" -o /dev/null
   sleep 11
   for T in $A $B $D; do echo "$T -> $(status_ticket $T)"; done   # refunded / cancelled / declined
   ```
@@ -242,12 +266,12 @@
   ```
   E14=$(novo_evento 5 100.00 "Jazz X16")
   for i in 1 2; do compra_api $E14 4000000000000001 >/dev/null; done     # 2 x R$ 100,00
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E14/editar" \
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E14/editar" \
     --data-urlencode 'nome=Jazz X16' --data-urlencode 'inicio=2027-06-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=150.00' -o /dev/null
   compra_api $E14 4000000000000001 >/dev/null                            # R$ 150,00 (preço novo)
   sleep 6
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E14" | grep -Ei 'confirmados|receita'
+  curl -s -b /tmp/catraca-f4-orgA.txt "$WEB/organizador/eventos/$E14" | grep -Ei 'confirmados|receita'
   ```
 - **Esperado:** o painel mostra Confirmados `3` e Receita `R$ 350,00` (100+100+150, preço vigente por
   compra). Depende de F8 (onda 4). (R03, R12)

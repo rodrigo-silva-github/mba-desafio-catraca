@@ -39,9 +39,9 @@
    - Comando que comprova (efeito na tela + não vaza para outro organizador):
      ```
      # logado como A, com o cookie de sessão:
-     curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Entrada liberada'
+     curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Entrada liberada'
      # como B:
-     curl -sL -b cookB -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -c 'Entrada liberada'  # 0
+     curl -sL -b /tmp/catraca-f6-cookB.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -c 'Entrada liberada'  # 0
      ```
 
 4. **Ligar o registro de check-in ao painel (via F8).**
@@ -50,7 +50,7 @@
    - Arquivos tocados: `app/catraca/features/checkin/servico.py` (contrato de dados).
    - Comando que comprova:
      ```
-     curl -s -b cookA "$WEB/organizador/eventos/$E1" | grep -o 'Check-ins[^0-9]*[0-9]*'
+     curl -s -b /tmp/catraca-f6-cookA.txt "$WEB/organizador/eventos/$E1" | grep -o 'Check-ins[^0-9]*[0-9]*'
      ```
 
 5. **Escrever os testes da lista de mensagens e rodar o gate.**

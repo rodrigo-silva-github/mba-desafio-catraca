@@ -54,10 +54,10 @@
      `app/catraca/templates/organizador/gestao.html`, `app/catraca/templates/organizador/novo_evento.html`.
    - Comando que comprova:
      ```
-     curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/entrar" \
+     curl -s -c /tmp/catraca-f1-orgA.txt -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/entrar" \
        --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" \
        -o /dev/null -w '%{http_code}\n'          # 303
-     curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 200
+     curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 200
      ```
 
 5. **Implementar `listar_eventos_publicos` e `listar_eventos_do_organizador`.**

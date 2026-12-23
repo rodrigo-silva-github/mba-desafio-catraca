@@ -33,8 +33,8 @@
    - Arquivos tocados: `app/catraca/features/cancelamento/rotas.py`, `app/catraca/templates/organizador/_cancelamento.html`.
    - Comando que comprova:
      ```
-     curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
-     curl -s -b cookB -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'   # recusa
+     curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
+     curl -s -b /tmp/catraca-f7-cookB.txt -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'   # recusa
      ```
 
 3. **Garantir a irreversibilidade.**
@@ -43,8 +43,8 @@
    - Arquivos tocados: `app/catraca/features/cancelamento/servico.py` (interação), `app/catraca/templates/organizador/_cancelamento.html`.
    - Comando que comprova:
      ```
-     curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'  # recusa
-     curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'               # recusa
+     curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'  # recusa
+     curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'               # recusa
      ```
 
 4. **Verificar a blindagem da resposta tardia (E13) com F3.**

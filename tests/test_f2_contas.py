@@ -321,19 +321,33 @@ def test_x03_ingresso_aparece_so_para_o_comprador(base_url: str, banco) -> None:
     """X03 (E03 F2→F4): o ingresso aparece em "Meus ingressos" de quem comprou (R09).
 
     Depende de F1 (evento), F4 (compra e listagem) e F3 (cobrança) — onda 2.
+
+    Hermético: olha só para o ingresso que ESTE teste criou (o `codigo`), nunca para o
+    estado geral. A participante da seed pode já ter ingressos de uma avaliação manual, e
+    um nome de evento fixo ("Jazz no Porão") não distingue o nosso ingresso do dela — por
+    isso o evento leva um nome único e a asserção do outro lado é sobre o `codigo` criado.
     """
-    evento = semear_evento(banco, organizador_id="usr_organizador_a", nome="Jazz no Porão")
+    nome = "Jazz no Porão " + uuid.uuid4().hex[:8]
+    evento = semear_evento(banco, organizador_id="usr_organizador_a", nome=nome)
 
     with cliente(base_url) as comprador, cliente(base_url) as outro:
         assert criar_conta(comprador, nome="Ana", email=email_unico()).status_code == 303
         compra = comprador.post(f"/eventos/{evento}/compras", data={"cartao": "4000000000000001"})
         assert compra.status_code in (200, 303), compra.text[:300]
 
+        # o código do ingresso que ESTE teste acabou de criar (o evento é novo e só tem ele)
+        codigo = banco.um(
+            "select codigo from ingressos where evento_id = %s", (evento,)
+        )["codigo"]
+
         minha = comprador.get("/meus-ingressos")
-        assert "Jazz no Porão" in minha.text, "o comprador vê o próprio ingresso"
+        assert codigo in minha.text, "o comprador vê o código do ingresso que criou"
+        assert nome in minha.text, "o comprador vê o próprio evento"
 
         entrar(outro, *PARTICIPANTE)
-        assert "Jazz no Porão" not in outro.get("/meus-ingressos").text
+        pagina_do_outro = outro.get("/meus-ingressos").text
+        assert codigo not in pagina_do_outro, "o ingresso do comprador não vaza para outro"
+        assert nome not in pagina_do_outro, "o evento do comprador não vaza para outro"
 
 
 @pytest.mark.integra

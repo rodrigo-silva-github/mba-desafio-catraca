@@ -16,7 +16,9 @@ de organizador e recorte do evento próprio).
 - Estado de partida: evento **E1** publicado com um ingresso **`confirmed`** (cartão `…0001`) cujo
   código é **C1**, e um ingresso **`pending`** (cartão `…0004`) cujo código é **C2**. Um evento
   cancelado **E3** com um `confirmed` cujo código é **C6**. Para os comandos com sessão, autenticar
-  como A guardando o cookie em `cookA` (e B em `cookB`).
+  como A guardando o cookie em `/tmp/catraca-f6-cookA.txt` (e B em `/tmp/catraca-f6-cookB.txt`).
+- Os arquivos de cookie (`/tmp/catraca-f6-*.txt`) são **privados desta feature de propósito**: assim a
+  avaliação de F6 não colide com a de outra feature — nem com outra execução de F6 — na mesma máquina.
 
 ## Itens verificáveis
 
@@ -25,11 +27,11 @@ de organizador e recorte do evento próprio).
   check-in, um por vez, com: um código inexistente (`ZZZZZZZZ`); um `pending` (C2); repetir C1 depois
   de já usado. Em E3 (cancelado), abrir a página.
   ```
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=ZZZZZZZZ' | grep -o 'Ingresso inválido para este evento'
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C2'       | grep -o 'Ingresso não confirmado'
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'       | grep -o 'Entrada liberada'
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'       | grep -o 'Ingresso já utilizado'
-  curl -s -b cookA "$WEB/organizador/eventos/$E3" | grep -o 'Evento cancelado'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=ZZZZZZZZ' | grep -o 'Ingresso inválido para este evento'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C2'       | grep -o 'Ingresso não confirmado'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'       | grep -o 'Entrada liberada'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'       | grep -o 'Ingresso já utilizado'
+  curl -s -b /tmp/catraca-f6-cookA.txt "$WEB/organizador/eventos/$E3" | grep -o 'Evento cancelado'
   ```
 - **Esperado:** exatamente, na ordem pedida: `Ingresso inválido para este evento`, `Ingresso não
   confirmado`, `Entrada liberada`, `Ingresso já utilizado` (na repetição) e `Evento cancelado` na
@@ -39,7 +41,7 @@ de organizador e recorte do evento próprio).
 ### F6-C2 — Check-in de um `confirmed` grava `checkedIn` e o painel conta Check-ins 1
 - **Comando / efeito observável:** submeter C1 (confirmed); consultar o ingresso pela API e o painel.
   ```
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T1" | jq '.checkedIn'   # true
   docker compose exec -T db psql -U catraca -d catraca -c "select check_in_em from ingressos where codigo='C1';"
   ```
@@ -50,8 +52,8 @@ de organizador e recorte do evento próprio).
 ### F6-C3 — O mesmo código não libera duas vezes
 - **Comando / efeito observável:** submeter C1 duas vezes seguidas.
   ```
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Entrada liberada'
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Ingresso já utilizado'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Entrada liberada'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' | grep -o 'Ingresso já utilizado'
   ```
 - **Esperado:** a primeira resposta é `Entrada liberada`; a segunda é `Ingresso já utilizado`; o
   painel **continua** mostrando Check-ins 1 (o timestamp não é reescrito).
@@ -60,7 +62,7 @@ de organizador e recorte do evento próprio).
 ### F6-C4 — `pending` responde "Ingresso não confirmado" e não é marcado
 - **Comando / efeito observável:** submeter C2 (pending).
   ```
-  curl -sL -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C2' | grep -o 'Ingresso não confirmado'
+  curl -sL -b /tmp/catraca-f6-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C2' | grep -o 'Ingresso não confirmado'
   docker compose exec -T db psql -U catraca -d catraca -c "select status, check_in_em from ingressos where codigo='C2';"
   ```
 - **Esperado:** mensagem `Ingresso não confirmado`; no banco, `check_in_em` continua NULL e o
@@ -87,7 +89,7 @@ de organizador e recorte do evento próprio).
 > Cross-feature da aresta E10 (F2→F6). **Pressupõe F2 na `main`.** Verificável na onda 3.
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookB -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' -w '\n%{http_code}\n'
+  curl -s -b /tmp/catraca-f6-cookB.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1' -w '\n%{http_code}\n'
   ```
 - **Esperado:** recusa (o formulário não é servido / a mensagem de sucesso `Entrada liberada` **não**
   aparece); nenhum dado de E1 vaza no corpo além do que R13 permite. O `checkedIn` de C1 não muda.

@@ -57,9 +57,9 @@
    - Comando que comprova:
      ```
      curl -s "$WEB/" | grep -c 'Jazz no Porão'
-     curl -s -c /tmp/part.txt -b /tmp/part.txt -X POST "$WEB/entrar" \
+     curl -s -c /tmp/catraca-f4-part.txt -b /tmp/catraca-f4-part.txt -X POST "$WEB/entrar" \
        --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null
-     curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E1/compras" \
+     curl -s -b /tmp/catraca-f4-part.txt -X POST "$WEB/eventos/$E1/compras" \
        --data-urlencode 'cartao=4000000000000001' -o /dev/null -w '%{http_code} %{redirect_url}\n'
      ```
 
@@ -69,7 +69,7 @@
    - Arquivos tocados: `app/catraca/features/compra/rotas.py`, `app/catraca/templates/meus_ingressos.html`.
    - Comando que comprova:
      ```
-     curl -s -b /tmp/part.txt "$WEB/meus-ingressos" | grep -Eo 'Jazz no Porão|Pendente|[A-Z0-9]{8}'
+     curl -s -b /tmp/catraca-f4-part.txt "$WEB/meus-ingressos" | grep -Eo 'Jazz no Porão|Pendente|[A-Z0-9]{8}'
      ```
 
 6. **Escrever o teste de rajada (R07) e os demais testes, e rodar o gate.**

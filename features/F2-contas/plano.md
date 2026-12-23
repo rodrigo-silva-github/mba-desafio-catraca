@@ -34,7 +34,7 @@
      `app/catraca/templates/criar_conta.html`.
    - Comando que comprova:
      ```
-     curl -s -c /tmp/part.txt -X POST "$WEB/criar-conta" \
+     curl -s -c /tmp/catraca-f2-part.txt -X POST "$WEB/criar-conta" \
        --data-urlencode 'nome=Ana' --data-urlencode 'email=ana@example.com' --data-urlencode 'senha=trocar123' \
        -o /dev/null -w '%{http_code}\n'          # 303
      docker compose exec -T db psql -U catraca -d catraca -c \
@@ -48,9 +48,9 @@
      `app/catraca/templates/entrar.html`.
    - Comando que comprova:
      ```
-     curl -s -c /tmp/demo.txt -X POST "$WEB/entrar" \
+     curl -s -c /tmp/catraca-f2-demo.txt -X POST "$WEB/entrar" \
        --data-urlencode "email=$PART_EMAIL" --data-urlencode 'senha=errada' -o /dev/null -w '%{http_code}\n'  # 200 (re-render, sem sessão)
-     curl -s -c /tmp/demo.txt -X POST "$WEB/entrar" \
+     curl -s -c /tmp/catraca-f2-demo.txt -X POST "$WEB/entrar" \
        --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null -w '%{http_code}\n'  # 303
      ```
 
@@ -61,7 +61,7 @@
    - Comando que comprova:
      ```
      curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "$WEB/organizador/eventos"      # 303 /entrar (visitante)
-     curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos" -o /dev/null -w '%{http_code}\n'      # 200 (organizador)
+     curl -s -b /tmp/catraca-f2-orgA.txt "$WEB/organizador/eventos" -o /dev/null -w '%{http_code}\n'      # 200 (organizador)
      ```
 
 5. **Implementar `exigir_evento_do_organizador` (R13 reutilizável).**
@@ -70,8 +70,8 @@
    - Arquivos tocados: `app/catraca/features/contas/guardas.py`, `app/catraca/features/contas/servico.py`.
    - Comando que comprova:
      ```
-     curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'      # 200 (dono)
-     curl -s -b /tmp/orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'      # 404 (não dono)
+     curl -s -b /tmp/catraca-f2-orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'      # 200 (dono)
+     curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'      # 404 (não dono)
      ```
 
 6. **Escrever os testes e rodar o gate.**

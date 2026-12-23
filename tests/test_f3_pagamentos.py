@@ -7,9 +7,13 @@ Como o teste roda: tudo contra o ambiente de verdade, pela rede do compose — o
 gateway por HTTP (`GATEWAY_URL`), o produto pela rota interna de callback e o banco
 pela fixture `banco`. Nada de mock.
 
-Atrasos: a suíte roda com `GATEWAY_SPEED=rapido` (ADR 0005), que divide o atraso por
-10 SEM mudar o veredito. Por isso F3-C2 se prova pelo `atraso_ms` da resposta `202`
-— comparando com a faixa do modo vigente — e não dormindo 40 s.
+Atrasos: o modo do gateway depende de QUEM sobe o ambiente. `./scripts/gates.sh` sobe
+um ambiente isolado em `GATEWAY_SPEED=rapido` (ADR 0005), que divide o atraso por 10 SEM
+mudar o veredito. Já `./scripts/up.sh` — o caminho do avaliador, que sobe o produto
+normalmente — roda no modo PADRÃO (`normal`), com a tabela do brief (2–5 s para o `0001`,
+30–40 s para `0003`/`0004`). Por isso a suíte NÃO assume um modo fixo: lê o modo vigente
+em `GET /saude` e compara o `atraso_ms` da resposta `202` com a faixa correspondente
+(ver `FAIXAS_POR_MODO`), em vez de dormir 40 s.
 """
 
 from __future__ import annotations
