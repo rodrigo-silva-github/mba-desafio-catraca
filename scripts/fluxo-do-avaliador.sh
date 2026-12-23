@@ -20,6 +20,9 @@ set -uo pipefail
 WEB=${WEB:-http://localhost:8000}
 API="$WEB/api/partner"
 KEY=${KEY:-catraca-parceiro-local}
+# O gateway simulado. Da máquina do avaliador é `localhost:8099`; de dentro da rede do
+# compose (quando este script roda como teste) é `gateway:8099`.
+GW=${GW:-http://localhost:8099}
 
 # Os eventos levam o nome do brief. Contra um banco já usado (a suíte roda antes deste
 # script nos gates, e os testes criam eventos próprios), passe um sufixo — SUFIXO=abc —
@@ -130,6 +133,59 @@ esperar_status() { # ticket  alvo  segundos
   printf '%s' "$atual"
 }
 
+agora_ms() { printf '%s' "$(( $(date +%s%N) / 1000000 ))"; }
+
+# X05/R08 dizem "em até 5 s" — e isto MEDE os 5 s. Dormir 6 s e olhar o status prova a
+# transição, não o teto: um produto que só confirmasse no sétimo segundo passaria. O
+# instante da compra entra por parâmetro (o `agora_ms` tem de ser lido ANTES do POST da
+# compra); o relógio é o de nanossegundos, porque o `$SECONDS` do shell só tem precisão de
+# um segundo.
+#
+# Devolve "status gasto_ms" e NÃO chama `verificar`: isto é sempre usado dentro de `$( )`,
+# e um `verificar` ali dentro contaria no subshell — os contadores do relatório se
+# perderiam. Quem verifica é `verificar_confirmacao`, no shell de fora.
+confirmar_em_ate_5s() { # ingresso  instante_da_compra_em_ms
+  printf '%s %s' "$(esperar_status "$1" confirmed 6)" "$(( $(agora_ms) - $2 ))"
+}
+
+# O mesmo critério, pela vitrine: espera o "Confirmado" aparecer em Meus ingressos.
+confirmar_na_vitrine_em_ate_5s() { # jar  instante_da_compra_em_ms
+  local html="" gasto
+  while [ "$(( $(agora_ms) - $2 ))" -lt 6000 ]; do
+    html=$(curl -s -b "$1" "$WEB/meus-ingressos")
+    [[ "$html" == *"Confirmado"* ]] && break
+    sleep 0.2
+  done
+  gasto=$(( $(agora_ms) - $2 ))
+  if [[ "$html" == *"Confirmado"* ]]; then
+    printf 'confirmed %s' "$gasto"
+  else
+    printf 'pending %s' "$gasto"
+  fi
+}
+
+verificar_confirmacao() { # rótulo  "status gasto_ms"
+  local gasto=${2##* }
+  verificar "$1: status" "confirmed" "${2%% *}"
+  if [ "$gasto" -le 5000 ]; then
+    verificar "$1: confirmado em até 5 s (gastou ${gasto} ms)" "dentro" "dentro"
+  else
+    verificar "$1: confirmado em até 5 s (gastou ${gasto} ms)" "dentro" "fora dos 5 s"
+  fi
+}
+
+# O `entregue` do gateway: prova que a resposta tardia CHEGOU ao produto, e não só que o
+# ingresso continuou cancelado. Sem ele, um produto que nunca entregasse o callback passaria
+# no item X13 — deixaria o ingresso cancelado do mesmo jeito.
+entregue_do_gateway() { # final_do_cartao
+  curl -s "$GW/cobrancas" | python3 -c '
+import json, sys
+alvo = sys.argv[1]
+cobrancas = [c for c in json.load(sys.stdin) if c.get("final_cartao") == alvo]
+print(str(cobrancas[-1]["entregue"]).lower() if cobrancas else "nenhuma cobranca")
+' "$1"
+}
+
 painel() { # html  chave
   printf '%s' "$1" | grep -o "data-painel=\"$2\">[^<]*" | sed 's/.*>//'
 }
@@ -238,6 +294,7 @@ EMAIL_NOVO="avaliador-$(date +%s)@example.com"
 curl -s -c "$JAR_NOVO" -o /dev/null -X POST "$WEB/criar-conta" \
   --data-urlencode "nome=Avaliador" --data-urlencode "email=$EMAIL_NOVO" \
   --data-urlencode "senha=senha12345"
+INICIO_C1=$(agora_ms)
 status=$(com_web_status "$JAR_NOVO" -X POST "$WEB/eventos/$E1/compras" \
   --data-urlencode "cartao=4000000000000001")
 verificar "compra na vitrine" "303" "$status"
@@ -246,9 +303,8 @@ C1=$(printf '%s' "$MEUS" | grep -o 'class="codigo">[A-Z0-9]*' | head -1 | sed 's
 nota "C1 = $C1"
 verificar_contem "o ingresso aparece em Meus ingressos" "$NOME_E1" "$MEUS"
 verificar_contem "com o status Pendente" "Pendente" "$MEUS"
-sleep 6
-MEUS=$(curl -s -b "$JAR_NOVO" "$WEB/meus-ingressos")
-verificar_contem "e confirmado em até 5 s" "Confirmado" "$MEUS"
+# X05/R08 medidos: o relógio corre desde o POST da compra acima.
+verificar_confirmacao "C1 (vitrine)" "$(confirmar_na_vitrine_em_ate_5s "$JAR_NOVO" "$INICIO_C1")"
 
 # ------------------------------------------------------------------ passo 6
 
@@ -275,9 +331,10 @@ nota "esperando 45 s desde a compra de T2 (o 0004 responde entre 30 e 40 s)..."
 while [ $((SECONDS - INICIO_T2)) -lt 45 ]; do sleep 3; done
 verificar "T2 depois da resposta do gateway" "declined" "$(status_do_ingresso "$T2")"
 verificar "availableSeats volta a 1" "1" "$(available_seats "$E1" "$(api "$API/events")")"
+INICIO_T3=$(agora_ms)
 verificar "compra com o cartão 0001 (T3)" "202" "$(api_post "$E1" 4000000000000001 t4@example.com)"
 T3=$(ticket_id)
-verificar "T3 confirmado em até 5 s" "confirmed" "$(esperar_status "$T3" confirmed 12)"
+verificar_confirmacao "T3" "$(confirmar_em_ate_5s "$T3" "$INICIO_T3")"
 
 # ------------------------------------------------------------------ passo 9
 
@@ -286,9 +343,10 @@ verificar "reduzir a lotação de E1 para 1" "400" \
   "$(editar "$JAR_A" "$E1" "$NOME_E1" "$MES_QUE_VEM" "Bar do Zé" 1 "100,00")"
 verificar "mudar o preço para 150 e a lotação para 3" "303" \
   "$(editar "$JAR_A" "$E1" "$NOME_E1" "$MES_QUE_VEM" "Bar do Zé" 3 "150,00")"
+INICIO_T4=$(agora_ms)
 verificar "compra com o cartão 0001 (T4)" "202" "$(api_post "$E1" 4000000000000001 t5@example.com)"
 T4=$(ticket_id)
-verificar "T4 confirmado em até 5 s" "confirmed" "$(esperar_status "$T4" confirmed 12)"
+verificar_confirmacao "T4" "$(confirmar_em_ate_5s "$T4" "$INICIO_T4")"
 P9=$(gestao "$JAR_A" "$E1")
 verificar "painel Confirmados" "3" "$(painel "$P9" confirmados)"
 verificar "painel Pendentes" "0" "$(painel "$P9" pendentes)"
@@ -321,9 +379,10 @@ verificar_nao_contem "e a resposta não vaza o nome de E1" "$NOME_E1" "$(cat "$C
 MES_QUE_VEM_B=$(date -d "+2 month" +%Y-%m-%dT20:00)
 E2=$(criar_evento "$JAR_B" "$NOME_E2" "$MES_QUE_VEM_B" "Sala 2" 1 "20,00")
 publicar "$JAR_B" "$E2" >/dev/null
+INICIO_C3=$(agora_ms)
 verificar "compra de E2 pela API (C3)" "202" "$(api_post "$E2" 4000000000000001 c3@example.com)"
 T_C3=$(ticket_id)
-verificar "C3 confirmado" "confirmed" "$(esperar_status "$T_C3" confirmed 12)"
+verificar_confirmacao "C3" "$(confirmar_em_ate_5s "$T_C3" "$INICIO_C3")"
 C3=$(api "$API/tickets/$T_C3" | grep -o '"code":"[^"]*"' | cut -d'"' -f4)
 nota "E2 = $E2, C3 = $C3"
 verificar_contem "C3 no check-in de E1 → Ingresso inválido para este evento" \
@@ -341,9 +400,10 @@ publicar "$JAR_A" "$E3" >/dev/null
 verificar "compra com o cartão 0003 (T5)" "202" "$(api_post "$E3" 4000000000000003 t5@example.com)"
 T5=$(ticket_id)
 INICIO_T5=$SECONDS
+INICIO_T6=$(agora_ms)
 verificar "compra com o cartão 0001 (T6)" "202" "$(api_post "$E3" 4000000000000001 t6@example.com)"
 T6=$(ticket_id)
-verificar "T6 confirmado em até 5 s" "confirmed" "$(esperar_status "$T6" confirmed 12)"
+verificar_confirmacao "T6" "$(confirmar_em_ate_5s "$T6" "$INICIO_T6")"
 C6=$(api "$API/tickets/$T6" | grep -o '"code":"[^"]*"' | cut -d'"' -f4)
 nota "E3 = $E3, T5 = $T5, T6 = $T6, C6 = $C6"
 nota "cancelando E3 aos $((SECONDS - INICIO_T5)) s da compra de T5 (o 0003 responde entre 30 e 40 s)"
@@ -367,6 +427,7 @@ titulo "Passo 14 — a resposta tardia do gateway não ressuscita T5"
 nota "esperando 45 s desde a compra de T5..."
 while [ $((SECONDS - INICIO_T5)) -lt 45 ]; do sleep 3; done
 verificar "T5 continua cancelado" "cancelled" "$(status_do_ingresso "$T5")"
+verificar "a resposta tardia do 0003 foi entregue ao produto" "true" "$(entregue_do_gateway 0003)"
 P14=$(gestao "$JAR_A" "$E3")
 verificar_contem "a página de gestão de E3 diz Evento cancelado" "Evento cancelado" "$P14"
 verificar "painel de E3 Confirmados" "0" "$(painel "$P14" confirmados)"

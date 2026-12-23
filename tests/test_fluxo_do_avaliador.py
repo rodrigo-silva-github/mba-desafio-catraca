@@ -21,6 +21,9 @@ import pytest
 BASE = os.environ.get("BASE_URL", "http://app:8000").rstrip("/")
 CHAVE_DE_PARCEIRO = os.environ.get("PARTNER_API_KEY", "catraca-parceiro-local")
 SCRIPT = os.environ.get("FLUXO_DO_AVALIADOR", "/scripts/fluxo-do-avaliador.sh")
+# De dentro da rede do compose o gateway é `gateway:8099` (na máquina do avaliador, é
+# `localhost:8099` — é o padrão do script).
+GATEWAY = os.environ.get("GATEWAY_URL", "http://gateway:8099").rstrip("/")
 
 
 @pytest.mark.lento
@@ -31,7 +34,7 @@ def test_fluxo_do_avaliador_passa_inteiro() -> None:
     liberar a vaga (passo 8) e chegar depois do cancelamento (passos 13 e 14).
     """
     sufixo = f" (fluxo {uuid.uuid4().hex[:6]})"
-    ambiente = dict(os.environ, WEB=BASE, KEY=CHAVE_DE_PARCEIRO, SUFIXO=sufixo)
+    ambiente = dict(os.environ, WEB=BASE, KEY=CHAVE_DE_PARCEIRO, SUFIXO=sufixo, GW=GATEWAY)
 
     resultado = subprocess.run(
         ["bash", SCRIPT],

@@ -208,17 +208,20 @@
 ### X05 — E05 F3→F4 (aprovado vira `confirmed` em até 5 s e conta em Confirmados)
 - **Comando / efeito observável:** (status na **onda 2**; a parte do painel, na **onda 4**)
   ```
-  E10=$(novo_evento 5 100.00 "Jazz X05"); T=$(compra_api $E10 4000000000000001)
-  # `…0001` aprova com atraso de 2–5 s + a volta do callback: um `sleep 5` fixo cai na borda.
-  # Consultamos até virar, com teto folgado (prova a transição, não a latência exata).
-  espera_status $T confirmed 15                                                 # confirmed
+  E10=$(novo_evento 5 100.00 "Jazz X05")
+  INICIO=$(date +%s%N)                        # o teto de X05 conta da COMPRA
+  T=$(compra_api $E10 4000000000000001)
+  espera_status $T confirmed 6 >/dev/null
+  echo "gastou $(( ($(date +%s%N) - INICIO) / 1000000 )) ms"     # tem de ser <= 5000
   psql_catraca "select count(*) from ingressos where evento_id='$E10' and status='confirmed';"   # 1
   # (painel — onda 4): curl -s -b /tmp/catraca-f4-orgA.txt "$WEB/organizador/eventos/$E10" | grep -i 'confirmados'
   ```
-- **Esperado:** com o final `0001`, o ingresso **transiciona** de `pending` para `confirmed` e conta em
-  Confirmados. A janela de 2–5 s é a do atraso do gateway; o comando prova a transição com folga.
-  (R08, R12)
-- **Evidência a arquivar:** o status e a contagem.
+- **Esperado:** com o final `0001`, o ingresso **transiciona** de `pending` para `confirmed`, **em até
+  5 000 ms medidos da compra**, e conta em Confirmados. O tempo impresso é o que X05 cobra — esperar
+  até virar com teto folgado provaria a transição, não o teto. O atraso de 2–5 s do gateway é
+  sorteado com o teto em 4,5 s, para a volta do callback caber dentro do mesmo limite de 5 s (ver
+  `gateway/gateway/regras.py`, `MARGEM_DO_CALLBACK`). (R08, R12)
+- **Evidência a arquivar:** o status, o tempo gasto em ms e a contagem.
 
 ### X07 — E07 F4→F5 (compra pela API consome uma vaga)
 - **Comando / efeito observável:** (verificável a partir da **onda 3**, depois do merge de F5)

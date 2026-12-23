@@ -143,7 +143,13 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
   ```
 - **Esperado:** a primeira resposta é `Entrada liberada`; a segunda é `Ingresso já utilizado`; o
   painel **continua** mostrando Check-ins 1 (o timestamp não é reescrito).
-- **Evidência a arquivar:** as duas mensagens e o número de Check-ins após a segunda.
+- **Corrida (o encontro com F7):** a idempotência vale também contra o cancelamento, e o comando
+  acima não a exercita. `tests/test_concorrencia_edicao_e_cancelamento.py` cancela o evento entre a
+  leitura do ingresso e a gravação do check-in e exige que o produto **não** marque como usado um
+  ingresso que virou `refunded` e **não** diga "Entrada liberada" — a resposta tem de ser
+  `Evento cancelado`.
+- **Evidência a arquivar:** as duas mensagens, o número de Check-ins após a segunda e o teste da
+  corrida em verde.
 
 ### F6-C4 — `pending` responde "Ingresso não confirmado" e não é marcado
 - **Comando / efeito observável:** submeter C2 (pending).

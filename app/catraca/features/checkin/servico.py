@@ -82,17 +82,38 @@ def registrar_check_in(conn, evento_id: str, codigo: str) -> str:
     if ingresso["check_in_em"] is not None:
         return MENSAGEM_JA_UTILIZADO
 
-    # 5. liberado: grava o check-in UMA vez. A condição `check_in_em is null` mantém a
-    # idempotência mesmo sob duas requisições simultâneas do mesmo código.
+    # 5. liberado: grava o check-in UMA vez. Duas condições de propósito:
+    #
+    #    * `check_in_em is null` mantém a idempotência sob duas requisições simultâneas do
+    #      mesmo código;
+    #    * `status = confirmed` é o que impede a corrida com o cancelamento (R11). O
+    #      evento e o ingresso foram lidos acima, mas o cancelamento pode ter commitado
+    #      entre a leitura e esta gravação: sem a condição, um ingresso que virou
+    #      `refunded` seria marcado como usado e o organizador veria "Entrada liberada"
+    #      para um ingresso que o cancelamento já estornou.
     gravado = conn.execute(
         """
         update ingressos
            set check_in_em = now()
-         where evento_id = %s and codigo = %s and check_in_em is null
+         where evento_id = %s and codigo = %s
+           and status = %s
+           and check_in_em is null
         returning check_in_em
         """,
-        (evento_id, codigo),
+        (evento_id, codigo, INGRESSO_CONFIRMADO),
     ).fetchone()
+
     if gravado is None:
+        # Alguém chegou antes. Reaplica a lista ordenada de R10 sobre o estado de AGORA
+        # para dizer QUAL situação é, em vez de adivinhar: o código pode ter sido usado
+        # por outra requisição simultânea, ou estornado pelo cancelamento.
+        evento_agora = eventos.carregar_evento(conn, evento_id)
+        ingresso_agora = _ingresso_do_evento(conn, evento_id, codigo)
+        if evento_agora is None or ingresso_agora is None:
+            return MENSAGEM_INVALIDO
+        if evento_agora.status == EVENTO_CANCELADO:
+            return MENSAGEM_CANCELADO
+        if ingresso_agora["status"] != INGRESSO_CONFIRMADO:
+            return MENSAGEM_NAO_CONFIRMADO
         return MENSAGEM_JA_UTILIZADO
     return MENSAGEM_LIBERADO
