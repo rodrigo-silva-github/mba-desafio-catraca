@@ -57,7 +57,7 @@
         "pullRequest": 15
       }
     ],
-    "nota": "Nenhum item foi reprovado nas duas levas: 81 itens aprovados, 0 reprovados. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios contratos — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, um item autocontraditório. Nenhum era defeito do produto. Corrigidos nas PRs #14 e #16, cada comando corrigido rodado de verdade antes do commit."
+    "nota": "Nenhum item foi reprovado nas duas levas: 81 itens aprovados, 0 reprovados. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios contratos — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, um item autocontraditório. Nenhum era defeito do produto. Corrigidos nas PRs #14 e #17, cada comando corrigido rodado de verdade antes do commit."
   },
   "features": [
     {
@@ -174,9 +174,15 @@
     },
     {
       "numero": 16,
+      "branch": "feat/fluxo-na-suite",
+      "titulo": "feat(harness): o fluxo do avaliador dentro da suíte, e o verificador que mentia",
+      "nota": "O README citava `tests/test_fluxo_do_avaliador.py`, que não existia. Agora existe e roda o fluxo inteiro dentro da suíte. No caminho apareceu um defeito do próprio script: `printf ... | grep -q` sob `set -o pipefail` devolve 141 quando a agulha aparece antes do fim de uma página maior que o buffer do pipe (o `grep -q` sai, o `printf` leva SIGPIPE), então a verificação dizia \"não contém\" para texto que estava lá — e só falhava com banco cheio."
+    },
+    {
+      "numero": 17,
       "branch": "fix/contratos-apos-avaliacao-2",
-      "titulo": "docs(contratos): corrigir a segunda rodada de defeitos de contrato",
-      "nota": "Segunda rodada: `curl -sL -X POST` devolvendo 405 no check-in, `where codigo='C1'` usando o nome da variável como literal, X13 contraditório em F7, comandos de shell de F5-C1 e F5-C5, e o estado de partida (E1, E3, C1) que nenhum contrato definia."
+      "titulo": "docs(contratos): corrigir a segunda rodada de defeitos de contrato (F5 a F8)",
+      "nota": "Segunda rodada: `curl -sL -X POST` devolvendo 405 no check-in, `where codigo='C1'` usando o nome da variável como literal, X13 contraditório em F7, comandos de shell de F5-C1 e F5-C5, F8-C1 que virava no-op depois do fluxo, e o estado de partida (E1, E3, C1) que nenhum contrato definia."
     }
   ],
   "artefatos": {

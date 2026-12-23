@@ -38,7 +38,7 @@ pytest -q /testes` roda a suíte contra o ambiente que já está no ar.
 | | Endereço |
 |---|---|
 | produto (`$WEB`) | `http://localhost:8000` |
-| API de parceiros (`$API`) | `http://localhost:8000/api/partner` |
+| API de parceiros (`$API`) | `http://localhost:8000` (rotas sob `/api/partner`) |
 | gateway simulado | `http://localhost:8099` |
 | credenciais | seção **Credenciais** do `README.md` |
 
