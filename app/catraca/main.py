@@ -84,12 +84,29 @@ async def tratar_erro_do_produto(request: Request, exc: ErroDoProduto):
     if isinstance(exc, NaoAutenticado):
         return RedirectResponse("/entrar?erro=Entre+para+continuar", status_code=303)
     if isinstance(exc, AcessoNegado):
-        return web.pagina(request, "403.html", {"mensagem": str(exc) or "Acesso negado"})
+        return web.pagina(
+            request,
+            "403.html",
+            {"mensagem": str(exc) or "Acesso negado"},
+            status_code=exc.status_http,
+        )
     if isinstance(exc, NaoEncontrado):
-        return web.pagina(request, "404.html", {"mensagem": str(exc) or "Não encontrado"})
+        return web.pagina(
+            request,
+            "404.html",
+            {"mensagem": str(exc) or "Não encontrado"},
+            status_code=exc.status_http,
+        )
     if isinstance(exc, NaoImplementado):
-        return web.pagina(request, "erro.html", {"mensagem": f"Ainda não implementado: {exc}"})
-    return web.pagina(request, "erro.html", {"mensagem": str(exc)})
+        return web.pagina(
+            request,
+            "erro.html",
+            {"mensagem": f"Ainda não implementado: {exc}"},
+            status_code=exc.status_http,
+        )
+    return web.pagina(
+        request, "erro.html", {"mensagem": str(exc)}, status_code=exc.status_http
+    )
 
 
 @app.exception_handler(404)

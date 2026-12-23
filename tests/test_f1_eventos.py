@@ -411,14 +411,27 @@ def test_carregar_evento_devolve_o_evento_gravado(conexao) -> None:
 
 
 def test_listar_do_organizador_mais_recentes_primeiro(conexao) -> None:
+    """O mais recente vem primeiro.
+
+    Cada criação precisa da SUA transação: `now()` no Postgres é o instante de início
+    da transação, então dois eventos criados na mesma transação nascem com o mesmo
+    `criado_em` — e aí não existe "mais recente" para ordenar.
+    """
     antigo = servico.criar_evento(
         conexao, ORGANIZADOR_A, nome=_nome("Antigo"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
     )
+    conexao.commit()
     recente = servico.criar_evento(
         conexao, ORGANIZADOR_A, nome=_nome("Recente"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
     )
-    ids = [e.id for e in servico.listar_eventos_do_organizador(conexao, ORGANIZADOR_A)]
-    assert ids.index(recente.id) < ids.index(antigo.id)
+    conexao.commit()
+
+    primeira = [e.id for e in servico.listar_eventos_do_organizador(conexao, ORGANIZADOR_A)]
+    segunda = [e.id for e in servico.listar_eventos_do_organizador(conexao, ORGANIZADOR_A)]
+
+    assert primeira.index(recente.id) < primeira.index(antigo.id)
+    # E a ordem é estável entre chamadas: nada de ordenação que varia de request para request.
+    assert primeira == segunda
 
 
 @pytest.mark.parametrize("campo", ["nome", "local", "lotacao", "preco_centavos", "inicio"])
