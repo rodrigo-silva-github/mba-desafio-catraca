@@ -18,14 +18,18 @@
    ```
    WEB=http://localhost:8000
    API=http://localhost:8000
+   GATEWAY=http://localhost:8099                # gateway simulado: GET /saude, GET /cobrancas
    KEY=catraca-parceiro-local                  # chave de parceiro (X-Api-Key)
    ORG_A_EMAIL=ana.organizadora@catraca.dev; ORG_A_SENHA=organizador123
    PART_EMAIL=paula.participante@catraca.dev;  PART_SENHA=participante123
-   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f3-orgA.txt -b /tmp/catraca-f3-orgA.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" -o /dev/null
-   curl -s -c /tmp/part.txt -b /tmp/part.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f3-part.txt -b /tmp/catraca-f3-part.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null
    ```
+   Os arquivos de cookie (`/tmp/catraca-f3-*.txt`) são **privados desta feature de propósito**: assim
+   a avaliação de F3 não colide com a de outra feature — nem com outra execução de F3 — rodando ao
+   mesmo tempo na mesma máquina.
 3. Modo padrão (o do avaliador) com os atrasos da tabela do brief:
    ```
    grep -E 'GATEWAY_SPEED' .env.example compose.yaml    # normal é o padrão
@@ -36,12 +40,12 @@
    # cria e publica um evento com o organizador A; imprime o id
    novo_evento() {  # $1=lotacao $2=preco $3=nome
      local loc id
-     loc=$(curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
+     loc=$(curl -s -b /tmp/catraca-f3-orgA.txt -X POST "$WEB/organizador/eventos" \
        --data-urlencode "nome=$3" --data-urlencode "inicio=2027-06-01T20:00" \
        --data-urlencode "local=Bar" --data-urlencode "lotacao=$1" --data-urlencode "preco=$2" \
        -o /dev/null -w '%{redirect_url}')
      id=$(echo "$loc" | grep -o 'evt_[A-Za-z0-9]*' | head -1)
-     curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$id/publicar" -o /dev/null
+     curl -s -b /tmp/catraca-f3-orgA.txt -X POST "$WEB/organizador/eventos/$id/publicar" -o /dev/null
      echo "$id"
    }
    compra_api() {  # $1=evento $2=cartao -> imprime o ticketId
@@ -50,6 +54,21 @@
        -d "{\"buyerEmail\":\"t@example.com\",\"cardNumber\":\"$2\"}" | jq -r .ticketId
    }
    status_ticket() { curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$1" | jq -r .status; }
+   referencia_do_ingresso() {  # $1=ingresso -> referencia_pagamento (o que o gateway registra)
+     docker compose exec -T db psql -U catraca -d catraca -tAc \
+       "select referencia_pagamento from ingressos where id='$1';"; }
+   atraso_ms_do_gateway() {  # $1=referencia -> o atraso que o gateway SORTOU e devolveu no 202
+     curl -s "$GATEWAY/cobrancas" \
+       | jq -r --arg r "$1" '.[]|select(.referencia==$r)|.atraso_ms'; }
+   espera_status() {  # $1=ticket $2=alvo $3=limite_s — consulta até virar (teto generoso)
+     local fim=$(( $(date +%s) + $3 )) s
+     while :; do
+       s=$(status_ticket "$1")
+       [ "$s" = "$2" ] && { echo "$s"; return 0; }
+       [ "$(date +%s)" -ge "$fim" ] && { echo "$s (não virou $2 em $3 s)"; return 1; }
+       sleep 0.5
+     done
+   }
    # ATENÇÃO: use um evento com lotação folgada por item; cada compra ocupa uma vaga.
    ```
 
@@ -73,26 +92,37 @@
 - **Evidência a arquivar:** a lista `ticket -> status` das duas rodadas.
 
 ### F3-C2 — O atraso padrão segue a tabela do brief
-- **Comando / efeito observável:**
+- **Comando / efeito observável:** o `atraso_ms` é **sorteado no instante da solicitação** e volta
+  **na hora** no `202` do gateway (fica registrado em `GET $GATEWAY/cobrancas`). Ler esse valor prova a
+  faixa da tabela de forma determinística, sem depender de acertar a janela aleatória com um `sleep`
+  único — que erra quando o atraso cai na borda (ex.: 39,6 s para o `…0003`).
   ```
   EC=$(novo_evento 10 10.00 "Cartoes F3-C2")
-  T=$(compra_api $EC 4000000000000001); sleep 2; echo "2s: $(status_ticket $T)"; sleep 4; echo "6s: $(status_ticket $T)"
-  TL=$(compra_api $EC 4000000000000003); sleep 6; echo "6s(lento): $(status_ticket $TL)"; sleep 30; echo "36s(lento): $(status_ticket $TL)"
+  T=$(compra_api $EC 4000000000000001)                       # aprova; 2–5 s na tabela
+  atraso_ms_do_gateway "$(referencia_do_ingresso $T)"        # 2000..5000
+  TL=$(compra_api $EC 4000000000000003)                      # aprova; 30–40 s na tabela
+  atraso_ms_do_gateway "$(referencia_do_ingresso $TL)"       # 30000..40000
+  # e a transição de fato acontece — espera com folga, consultando até virar:
+  echo "0001 -> $(espera_status $T  confirmed 10)"           # confirmed (teto 10 s p/ 2–5 s)
+  echo "0003 -> $(espera_status $TL confirmed 50)"           # confirmed (teto 50 s p/ 30–40 s)
   ```
-- **Esperado:** `0001` ainda `pending` em 2 s e `confirmed` em ~6 s (2–5 s); `0003` ainda `pending` em
-  6 s e `confirmed` entre 30 s e 40 s. O modo padrão é `normal`. (brief)
-- **Evidência a arquivar:** as quatro leituras com o instante e o `GATEWAY_SPEED` vigente.
+- **Esperado:** o `atraso_ms` de `…0001` está na faixa **2000–5000 ms** e o de `…0003` na faixa
+  **30000–40000 ms** — é exatamente o valor que o gateway usa para agendar o callback, então a leitura
+  prova a tabela do brief **imediatamente e sem sorteio**. Em seguida `…0001` chega a `confirmed`
+  dentro do teto de 10 s e `…0003` dentro do teto de 50 s (a espera tem folga de propósito; o que se
+  prova é a faixa do atraso, não uma latência exata). O modo padrão é `normal`. (brief)
+- **Evidência a arquivar:** os dois `atraso_ms`, as duas transições e o `GATEWAY_SPEED` vigente.
 
 ### F3-C3 — A compra é respondida sem esperar o gateway
 - **Comando / efeito observável:**
   ```
   EC=$(novo_evento 10 10.00 "Cartoes F3-C3")
-  time curl -s -o /tmp/r.json -w '%{http_code}\n' -X POST "$API/api/partner/events/$EC/purchases" \
+  time curl -s -o /tmp/catraca-f3-r.json -w '%{http_code}\n' -X POST "$API/api/partner/events/$EC/purchases" \
     -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
     -d '{"buyerEmail":"t@example.com","cardNumber":"4000000000000003"}'
-  jq -r .status /tmp/r.json
+  jq -r .status /tmp/catraca-f3-r.json
   docker compose exec -T db psql -U catraca -d catraca -c \
-    "select status from ingressos where id='$(jq -r .ticketId /tmp/r.json)';"
+    "select status from ingressos where id='$(jq -r .ticketId /tmp/catraca-f3-r.json)';"
   ```
 - **Esperado:** `202` em bem menos que os 30 s do cartão `0003`; resposta `status: "pending"` e o
   ingresso no banco `pending`. (R06)
@@ -130,7 +160,7 @@
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
   EC=$(novo_evento 5 10.00 "Cartoes F3-C6"); T=$(compra_api $EC 4000000000000003)  # aprova, mas lento
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$EC/cancelar" -o /dev/null          # < 30 s da compra
+  curl -s -b /tmp/catraca-f3-orgA.txt -X POST "$WEB/organizador/eventos/$EC/cancelar" -o /dev/null          # < 30 s da compra
   sleep 45                                                                           # o gateway já respondeu
   status_ticket $T                                                                   # cancelled (não confirmed)
   ```
@@ -158,7 +188,7 @@
     -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
     -d '{"buyerEmail":"t@example.com","cardNumber":"123"}'                              # 422 invalid_request
   # vitrine (participante logado):
-  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$EC/compras" \
+  curl -s -b /tmp/catraca-f3-part.txt -X POST "$WEB/eventos/$EC/compras" \
     --data-urlencode 'cartao=123' -o /dev/null -w '%{http_code}\n'                      # 400
   docker compose exec -T db psql -U catraca -d catraca -c \
     "select count(*) from ingressos where evento_id='$EC';"                                 # 0
@@ -184,21 +214,24 @@
 - **Comando / efeito observável:** (status verificável na **onda 2**; a parte do painel, na **onda 4**)
   ```
   EC=$(novo_evento 5 100.00 "Cartoes X05"); T=$(compra_api $EC 4000000000000001)
-  sleep 5; status_ticket $T                                                  # confirmed
+  # O `…0001` é aprovado com atraso sorteado entre 2 s e 5 s, e ainda falta a volta do callback:
+  # um `sleep 5` fixo cai na borda e às vezes lê `pending`. Consultamos até virar, com teto folgado.
+  espera_status $T confirmed 15                                              # confirmed
   docker compose exec -T db psql -U catraca -d catraca -c \
     "select count(*) from ingressos where evento_id='$EC' and status='confirmed';"   # 1
-  # (painel — onda 4, F8): curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$EC" | grep -i 'confirmados'
+  # (painel — onda 4, F8): curl -s -b /tmp/catraca-f3-orgA.txt "$WEB/organizador/eventos/$EC" | grep -i 'confirmados'
   ```
-- **Esperado:** com o final `0001`, o ingresso passa a `confirmed` em até 5 s e a contagem de
-  confirmados do evento vira `1` (o número do painel é verificado na onda 4). Depende de F4 (onda 2).
-  (R08, R12)
+- **Esperado:** com o final `0001`, o ingresso **transiciona** de `pending` para `confirmed` e a
+  contagem de confirmados do evento vira `1` (o número do painel é verificado na onda 4). A janela de
+  R08 (2–5 s) é do atraso do gateway; o comando prova a transição com teto de folga, não a latência
+  exata. Depende de F4 (onda 2). (R08, R12)
 - **Evidência a arquivar:** o status e a contagem.
 
 ### X13 — E13 F3→F7 (resposta tardia de `0004` não tira o `cancelled`)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
   EC=$(novo_evento 5 10.00 "Cartoes X13"); T=$(compra_api $EC 4000000000000004)  # recusa, mas lenta
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$EC/cancelar" -o /dev/null         # < 30 s
+  curl -s -b /tmp/catraca-f3-orgA.txt -X POST "$WEB/organizador/eventos/$EC/cancelar" -o /dev/null         # < 30 s
   sleep 45
   status_ticket $T                                                                  # cancelled
   ```
