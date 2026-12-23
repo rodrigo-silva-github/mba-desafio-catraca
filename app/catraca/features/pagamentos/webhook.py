@@ -11,10 +11,15 @@ propriedades não podem faltar:
 
 from __future__ import annotations
 
-from ...dominio.erros import NaoImplementado
+from ...dominio.estados import INGRESSO_CONFIRMADO, INGRESSO_PENDENTE, INGRESSO_RECUSADO
 
 RESULTADO_APROVADO = "approved"
 RESULTADO_RECUSADO = "declined"
+
+# Códigos curtos do que aconteceu, devolvidos para o log e para o teste.
+APLICADO = "aplicado"
+IGNORADO = "ignorado_status"
+NAO_ENCONTRADO = "nao_encontrado"
 
 
 def aplicar_resultado(conn, *, referencia: str, resultado: str) -> str:
@@ -31,5 +36,50 @@ def aplicar_resultado(conn, *, referencia: str, resultado: str) -> str:
 
     Qualquer outro estado atual do ingresso é preservado. `resposta_do_gateway_em`
     é gravado em qualquer caso em que o ingresso exista.
+
+    Só transiciona o que está `pending` (ADR 0003): é isto que torna o callback
+    idempotente (a 2ª aplicação vira no-op, F3-C5) e que impede a resposta tardia de
+    ressuscitar ingresso já resolvido pelo cancelamento do evento (F3-C6/R11).
     """
-    raise NaoImplementado("F3: aplicar_resultado")
+    linha = conn.execute(
+        """
+        select id, status
+          from ingressos
+         where referencia_pagamento = %s
+           for update
+        """,
+        (referencia,),
+    ).fetchone()
+
+    if linha is None:
+        return NAO_ENCONTRADO
+
+    ingresso_id = linha["id"]
+    novo_status = (
+        INGRESSO_CONFIRMADO if resultado == RESULTADO_APROVADO else INGRESSO_RECUSADO
+    )
+
+    if linha["status"] == INGRESSO_PENDENTE:
+        conn.execute(
+            """
+            update ingressos
+               set status = %s,
+                   resposta_do_gateway_em = now(),
+                   atualizado_em = now()
+             where id = %s
+            """,
+            (novo_status, ingresso_id),
+        )
+        return APLICADO
+
+    # Qualquer outro status: não muda; só registra o instante da resposta.
+    conn.execute(
+        """
+        update ingressos
+           set resposta_do_gateway_em = now(),
+               atualizado_em = now()
+         where id = %s
+        """,
+        (ingresso_id,),
+    )
+    return IGNORADO
