@@ -79,7 +79,8 @@ Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `tick
 ### F5-C1 — Só publicados não cancelados, com `availableSeats` de R05
 - **Comando / efeito observável:**
   ```
-  curl -s -w '\n%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c '.[]'
+  curl -s -o /tmp/f5-lista.json -w '%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/events"
+  jq -c '.[]' /tmp/f5-lista.json
   ```
 - **Esperado:** HTTP `200`; array JSON em que só aparecem eventos `published` e não `cancelled`. Cada
   item tem exatamente `id` (string), `name`, `startsAt` (ISO-8601 com offset), `priceCents` (inteiro)
@@ -121,7 +122,8 @@ Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `tick
 ### F5-C4 — Consulta do ingresso; inexistente dá 404
 - **Comando / efeito observável:**
   ```
-  curl -s -w '\n%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T" | jq .
+  curl -s -o /tmp/f5-ticket.json -w '%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T"
+  jq . /tmp/f5-ticket.json
   curl -s -w '\n%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/tickets/tkt_inexistente"
   ```
 - **Esperado:** primeiro: `200 {ticketId, code, eventId, status, checkedIn}` com `status` no
@@ -133,10 +135,20 @@ Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `tick
 ### F5-C5 — Sem chave ou chave inválida: 401 nas três rotas
 - **Comando / efeito observável:**
   ```
-  for u in "events" "events/$E1/purchases" "tickets/$T"; do
-    echo -n "sem chave: "; curl -s -o /dev/null -w '%{http_code}\n' "$API/api/partner/$u"
-    echo -n "chave errada: "; curl -s -w ' %{http_code}\n' -H 'X-Api-Key: errada' "$API/api/partner/$u"
+  # as duas GET (a listagem e a consulta do ingresso)
+  for u in "events" "tickets/$T"; do
+    echo -n "sem chave ($u): "; curl -s -o /dev/null -w '%{http_code}\n' "$API/api/partner/$u"
+    echo -n "chave errada ($u): "; curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Api-Key: errada' "$API/api/partner/$u"
   done
+  # o POST da compra — a rota é POST: chamá-la com GET devolve 405, não 401
+  echo -n "sem chave (POST purchases): "
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/api/partner/events/$E1/purchases" \
+    -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
+  echo -n "chave errada (POST purchases): "
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/api/partner/events/$E1/purchases" \
+    -H 'X-Api-Key: errada' -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
   ```
 - **Esperado:** as seis chamadas respondem `401` com corpo `{"error":"unauthorized"}` (as `GET` e o
   `POST`; para o `POST`, enviar também um corpo válido para provar que o 401 vem antes de tudo).
@@ -163,8 +175,14 @@ Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `tick
 > Cross-feature da aresta E07 (F4→F5). **Pressupõe F4 na `main`.** Verificável na onda 3.
 - **Comando / efeito observável:**
   ```
-  jq -c "map(select(.id==\"$E1\")) | .[0].availableSeats" <(...)   # ou: filtrar a saída de GET events
-  # comprar E1 pela API e listar de novo
+  echo -n "ANTES:  "; curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" \
+    | jq -c --arg e "$E1" 'map(select(.id==$e)) | .[0].availableSeats'
+  # comprar E1 pela API (202) e listar de novo
+  curl -s -o /dev/null -X POST "$API/api/partner/events/$E1/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x07@example.com","cardNumber":"4000000000000001"}'
+  echo -n "DEPOIS: "; curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" \
+    | jq -c --arg e "$E1" 'map(select(.id==$e)) | .[0].availableSeats'
   ```
 - **Esperado:** `availableSeats` de E1 cai exatamente 1 depois da compra pela API (a compra ocupa
   vaga já na criação `pending`).
