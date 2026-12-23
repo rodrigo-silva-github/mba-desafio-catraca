@@ -6,6 +6,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ... import db, web
+from ...dominio.erros import ErroDeValidacao
 from . import servico
 
 roteador = APIRouter()
@@ -47,10 +48,21 @@ def criar_conta(
     email: str = Form(""),
     senha: str = Form(""),
 ):
-    with db.conexao() as conn:
-        usuario = servico.criar_conta_participante(conn, nome=nome, email=email, senha=senha)
-        resposta = RedirectResponse("/meus-ingressos?recado=Conta+criada", status_code=303)
-        servico.iniciar_sessao(conn, resposta, usuario)
+    try:
+        with db.conexao() as conn:
+            usuario = servico.criar_conta_participante(conn, nome=nome, email=email, senha=senha)
+            resposta = RedirectResponse("/meus-ingressos?recado=Conta+criada", status_code=303)
+            servico.iniciar_sessao(conn, resposta, usuario)
+    except ErroDeValidacao as erro:
+        # Re-renderiza o PRÓPRIO formulário com a mensagem, em vez de estourar um 400
+        # seco: o cadastro recusado devolve o usuário ao ponto de partida (F2-C2).
+        pagina = web.pagina(
+            request,
+            "criar_conta.html",
+            {"nome": nome, "email": email, "erro": str(erro)},
+        )
+        pagina.status_code = 400
+        return pagina
     return resposta
 
 

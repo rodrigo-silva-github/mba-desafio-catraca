@@ -3,5 +3,8 @@
 {% block conteudo %}
   <h1>Acesso negado</h1>
   <p>{{ mensagem or 'Você não tem acesso a esta área.' }}</p>
+  {# Página genérica de propósito: nenhum dado de evento (de outro organizador) entra
+     aqui — é o que R13 exige (F2-C4). #}
   <p><a href="/">Voltar para a vitrine</a></p>
+  {% if not usuario %}<p class="nota">Talvez você precise <a href="/entrar">entrar</a>.</p>{% endif %}
 {% endblock %}
