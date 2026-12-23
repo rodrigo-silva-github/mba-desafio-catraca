@@ -28,7 +28,6 @@ from apoio import (
     CARTAO_APROVA_LENTO,
     CARTAO_APROVA_RAPIDO,
     CARTAO_RECUSA_LENTO,
-    CARTAO_RECUSA_RAPIDO,
     comprar_pela_api,
     esperar,
 )
@@ -107,6 +106,18 @@ def _cobranca(url_do_gateway: str, referencia: str) -> dict | None:
 
 def _modo_do_gateway(url_do_gateway: str) -> str:
     return httpx.get(f"{url_do_gateway}/saude", timeout=10.0).json()["modo"]
+
+
+def _esperar_cobranca(url_do_gateway: str, referencia: str, limite: float = 6.0) -> dict:
+    """Espera a cobrança aparecer no gateway (a solicitação sai numa thread)."""
+    fim = time.monotonic() + limite
+    while True:
+        encontrada = _cobranca(url_do_gateway, referencia)
+        if encontrada is not None:
+            return encontrada
+        if time.monotonic() >= fim:
+            raise AssertionError(f"o gateway não recebeu a cobrança {referencia}")
+        time.sleep(0.25)
 
 
 def _callback(base_url: str, referencia: str, resultado: str) -> httpx.Response:
@@ -258,8 +269,7 @@ def test_solicitar_cobranca_aciona_o_gateway(url_do_gateway: str) -> None:
     cliente.solicitar_cobranca(ingresso, evento)
 
     # O envio é em thread de fundo: espera curta até a cobrança aparecer no gateway.
-    registrada = None
-    esperar(lambda: (registrada := _cobranca(url_do_gateway, referencia)) is not None, limite=6.0)
+    registrada = _esperar_cobranca(url_do_gateway, referencia)
     assert registrada["final_cartao"] == FINAL_APROVA_RAPIDO
     assert registrada["valor_centavos"] == 12345
     assert registrada["resultado"] == "approved"
@@ -353,24 +363,36 @@ def _ou_pular(resposta: httpx.Response, esperados: tuple[int, ...], dependencia:
         pytest.skip(f"depende de {dependencia}: HTTP {resposta.status_code}")
 
 
-def _evento_publicado(organizador_a: httpx.Client, **campos) -> str:
+def _organizador_logado(http: httpx.Client) -> httpx.Client:
+    """Loga o organizador A; pula se F2 (contas) ainda não estiver na main."""
+    from apoio import ORGANIZADOR_A, entrar
+
+    try:
+        entrar(http, *ORGANIZADOR_A)
+    except AssertionError as exc:
+        pytest.skip(f"depende de F2 (contas): {exc}")
+    return http
+
+
+def _evento_publicado(organizador: httpx.Client, **campos) -> str:
     from apoio import criar_evento, publicar
 
     try:
-        evento = criar_evento(organizador_a, **campos)
+        evento = criar_evento(organizador, **campos)
     except AssertionError as exc:
         pytest.skip(f"depende de F1 (eventos): {exc}")
-    resposta = publicar(organizador_a, evento)
+    resposta = publicar(organizador, evento)
     _ou_pular(resposta, (303,), "F1 (publicação)")
     return evento
 
 
 @pytest.mark.integra
 def test_x04_gateway_recebe_a_solicitacao_logo_apos_a_compra(
-    organizador_a: httpx.Client, api: httpx.Client, banco
+    http: httpx.Client, api: httpx.Client, banco
 ) -> None:
     """X04 (E04 F4→F3): após a compra, o ingresso está `pending` e com referência."""
-    evento = _evento_publicado(organizador_a, lotacao=5, preco="10,00", nome="Cartoes X04")
+    organizador = _organizador_logado(http)
+    evento = _evento_publicado(organizador, lotacao=5, preco="10,00", nome="Cartoes X04")
     resposta = comprar_pela_api(api, evento, cartao=CARTAO_APROVA_LENTO)
     _ou_pular(resposta, (202,), "F4/F5 (compra)")
     ingresso_id = resposta.json()["ticketId"]
@@ -383,10 +405,11 @@ def test_x04_gateway_recebe_a_solicitacao_logo_apos_a_compra(
 
 @pytest.mark.integra
 def test_x05_aprovado_sai_de_pending_para_confirmed(
-    organizador_a: httpx.Client, api: httpx.Client, banco
+    http: httpx.Client, api: httpx.Client, banco
 ) -> None:
     """X05 (E05 F3→F4): com `0001`, o ingresso confirma em até 5 s."""
-    evento = _evento_publicado(organizador_a, lotacao=5, preco="100,00", nome="Cartoes X05")
+    organizador = _organizador_logado(http)
+    evento = _evento_publicado(organizador, lotacao=5, preco="100,00", nome="Cartoes X05")
     resposta = comprar_pela_api(api, evento, cartao=CARTAO_APROVA_RAPIDO)
     _ou_pular(resposta, (202,), "F4/F5 (compra)")
     ingresso_id = resposta.json()["ticketId"]
@@ -406,15 +429,16 @@ def test_x05_aprovado_sai_de_pending_para_confirmed(
 @pytest.mark.integra
 @pytest.mark.lento
 def test_x13_resposta_tardia_nao_tira_o_cancelado(
-    organizador_a: httpx.Client, api: httpx.Client, banco
+    http: httpx.Client, api: httpx.Client, banco
 ) -> None:
     """X13 (E13 F3→F7): recusa lenta (0004) após o cancelamento não muda o status."""
-    evento = _evento_publicado(organizador_a, lotacao=5, preco="10,00", nome="Cartoes X13")
+    organizador = _organizador_logado(http)
+    evento = _evento_publicado(organizador, lotacao=5, preco="10,00", nome="Cartoes X13")
     resposta = comprar_pela_api(api, evento, cartao=CARTAO_RECUSA_LENTO)
     _ou_pular(resposta, (202,), "F4/F5 (compra)")
     ingresso_id = resposta.json()["ticketId"]
 
-    cancelar = organizador_a.post(f"/organizador/eventos/{evento}/cancelar")
+    cancelar = organizador.post(f"/organizador/eventos/{evento}/cancelar")
     _ou_pular(cancelar, (303,), "F7 (cancelamento)")
 
     time.sleep(45)  # o gateway (modo do brief) já respondeu
