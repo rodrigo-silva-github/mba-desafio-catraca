@@ -27,6 +27,10 @@ def fazer_check_in(request: Request, evento_id: str, codigo: str = Form("")):
     with db.conexao() as conn:
         guardas.exigir_evento_do_organizador(conn, evento_id, organizador.id)
         mensagem = servico.registrar_check_in(conn, evento_id, codigo)
+    # A codificação do parâmetro precisa manter o `Location` uma URL VÁLIDA, senão o
+    # cliente que segue o redirect (curl -L, navegador) trunca a URL no primeiro espaço
+    # e a mensagem chega mutilada. `quote_plus` é a forma canônica de query (espaço vira
+    # `+`, não-ASCII vira percent-encoding); F1 lê com `request.query_params.get`.
     return RedirectResponse(
         f"/organizador/eventos/{evento_id}?checkin={quote_plus(mensagem)}",
         status_code=303,
