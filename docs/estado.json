@@ -1,7 +1,7 @@
 {
   "projeto": "Catraca",
   "descricao": "MVP de venda de ingressos para eventos pequenos, construído em modo agente sobre o brief da fundadora.",
-  "atualizadoEm": "2026-12-23T21:05:00Z",
+  "atualizadoEm": "2026-12-23T21:30:00Z",
   "branch": "main",
   "ondas": [
     {
@@ -24,13 +24,15 @@
       "id": "onda-3",
       "paralela": true,
       "features": ["F5", "F6"],
-      "status": "em andamento"
+      "status": "integrada",
+      "pullRequests": [6, 7],
+      "nota": "F5 primeiro commit 21:00:16, último 21:04:44; F6 primeiro 21:00:02, último 21:07:17 — cada primeiro anterior ao último do outro. Rodando a suíte três vezes na main, três defeitos de teste apareceram (não de produto): o limite de espera de X05 na borda, o teste de ordenação de F1 contando com o relógio, e a asserção de X09 sobre o encoding da URL. Corrigidos na PR #8."
     },
     {
       "id": "onda-4",
       "paralela": true,
       "features": ["F7", "F8"],
-      "status": "pendente"
+      "status": "em andamento"
     }
   ],
   "features": [
@@ -78,9 +80,9 @@
       "id": "F5",
       "nome": "API de parceiros",
       "onda": 3,
-      "status": "pendente",
-      "branch": null,
-      "pullRequest": null,
+      "status": "integrada",
+      "branch": "feat/F5-api-parceiros",
+      "pullRequest": 6,
       "relatorioMaisRecente": null,
       "relatorios": []
     },
@@ -88,9 +90,9 @@
       "id": "F6",
       "nome": "Check-in",
       "onda": 3,
-      "status": "pendente",
-      "branch": null,
-      "pullRequest": null,
+      "status": "integrada",
+      "branch": "feat/F6-checkin",
+      "pullRequest": 7,
       "relatorioMaisRecente": null,
       "relatorios": []
     },
@@ -98,8 +100,8 @@
       "id": "F7",
       "nome": "Cancelamento do evento",
       "onda": 4,
-      "status": "pendente",
-      "branch": null,
+      "status": "em andamento",
+      "branch": "feat/F7-cancelamento",
       "pullRequest": null,
       "relatorioMaisRecente": null,
       "relatorios": []
@@ -108,8 +110,8 @@
       "id": "F8",
       "nome": "Painel do evento",
       "onda": 4,
-      "status": "pendente",
-      "branch": null,
+      "status": "em andamento",
+      "branch": "feat/F8-painel",
       "pullRequest": null,
       "relatorioMaisRecente": null,
       "relatorios": []
@@ -121,6 +123,12 @@
       "branch": "fix/alicerce-e-onda-1",
       "titulo": "fix(alicerce): status HTTP correto nas páginas de erro e limpeza pós-onda 1",
       "nota": "PR de alicerce (AGENTS.md, regra 2). O tratador de erros devolvia a página de 403 e a de 404 com HTTP 200; agora devolve 403 e 404. Encontrado por F2 durante a onda 1."
+    },
+    {
+      "numero": 8,
+      "branch": "fix/integracao-onda-3",
+      "titulo": "fix(integração): três testes afirmavam o que o produto não promete",
+      "nota": "Nenhuma linha de app/ mudou. O limite de espera de X05 estava na borda do modo padrão do gateway; o teste de ordenação de F1 contava com o relógio, e now() empata dentro da transação; a asserção de X09 era sobre o encoding da URL, não sobre a mensagem."
     }
   ],
   "artefatos": {
