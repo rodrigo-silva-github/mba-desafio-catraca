@@ -33,7 +33,7 @@ from psycopg.rows import dict_row
 # camada de serviço de verdade.
 sys.path.insert(0, "/srv/app")
 
-from catraca.dominio.erros import ErroDeValidacao  # noqa: E402
+from catraca.dominio.erros import ErroDeValidacao, NaoEncontrado  # noqa: E402
 from catraca.dominio.estados import (  # noqa: E402
     EVENTO_CANCELADO,
     EVENTO_PUBLICADO,
@@ -408,6 +408,51 @@ def test_carregar_evento_devolve_o_evento_gravado(conexao) -> None:
     )
     carregado = servico.carregar_evento(conexao, evento.id)
     assert carregado is not None and carregado.id == evento.id and carregado.nome == evento.nome
+
+
+def test_listar_do_organizador_mais_recentes_primeiro(conexao) -> None:
+    antigo = servico.criar_evento(
+        conexao, ORGANIZADOR_A, nome=_nome("Antigo"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
+    )
+    recente = servico.criar_evento(
+        conexao, ORGANIZADOR_A, nome=_nome("Recente"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
+    )
+    ids = [e.id for e in servico.listar_eventos_do_organizador(conexao, ORGANIZADOR_A)]
+    assert ids.index(recente.id) < ids.index(antigo.id)
+
+
+@pytest.mark.parametrize("campo", ["nome", "local", "lotacao", "preco_centavos", "inicio"])
+def test_validar_entrada_rejeita_campo_ausente(conexao, banco, campo) -> None:
+    nome = _nome("Ausente")
+    campos = {
+        "nome": nome,
+        "inicio": _futuro(),
+        "local": "Bar",
+        "lotacao": 2,
+        "preco_centavos": 10000,
+    }
+    campos[campo] = None
+    with pytest.raises(ErroDeValidacao):
+        servico.criar_evento(conexao, ORGANIZADOR_A, **campos)
+    assert banco.um("select count(*) as n from eventos where nome = %s", (nome,))["n"] == 0
+
+
+def test_publicar_evento_cancelado_e_recusado(conexao, banco) -> None:
+    evento = servico.criar_evento(
+        conexao, ORGANIZADOR_A, nome=_nome("CanceladoPub"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
+    )
+    banco.executar("update eventos set status = %s where id = %s", (EVENTO_CANCELADO, evento.id))
+    with pytest.raises(ErroDeValidacao):
+        servico.publicar_evento(conexao, evento.id)
+
+
+def test_editar_e_publicar_evento_inexistente_levantam_nao_encontrado(conexao) -> None:
+    with pytest.raises(NaoEncontrado):
+        servico.editar_evento(
+            conexao, "evt_inexistente", nome="X", inicio=_futuro(), local="Bar", lotacao=1, preco_centavos=100
+        )
+    with pytest.raises(NaoEncontrado):
+        servico.publicar_evento(conexao, "evt_inexistente")
 
 
 # ---------------------------------------------------- fluxo HTTP (integra — onda 1)
