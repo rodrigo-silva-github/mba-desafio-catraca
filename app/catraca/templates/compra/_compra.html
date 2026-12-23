@@ -7,7 +7,8 @@
   <form method="post" action="/eventos/{{ evento.id }}/compras" class="compra">
     <label for="cartao-{{ evento.id }}">Cartão (16 dígitos)</label>
     <input id="cartao-{{ evento.id }}" name="cartao" inputmode="numeric" autocomplete="off"
-           maxlength="16" placeholder="4000000000000001" required>
+           minlength="16" maxlength="16" pattern="[0-9]{16}"
+           title="Informe os 16 dígitos do cartão" placeholder="4000000000000001" required>
     <button type="submit">Comprar ingresso</button>
   </form>
 {% else %}
