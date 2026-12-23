@@ -108,8 +108,17 @@ templates.env.filters["data"] = data
 templates.env.filters["para_datetime_local"] = para_datetime_local
 
 
-def pagina(request: Request, nome: str, contexto: dict | None = None):
-    """Renderiza uma página já com o envelope comum (usuário da sessão, mensagens)."""
+def pagina(
+    request: Request,
+    nome: str,
+    contexto: dict | None = None,
+    status_code: int = 200,
+):
+    """Renderiza uma página já com o envelope comum (usuário da sessão, mensagens).
+
+    `status_code` existe porque nem toda página é sucesso: a recusa de R13 e o
+    "não encontrado" são respostas 403 e 404 com corpo HTML, não 200 com cara de erro.
+    """
     from .dominio.estados import ROTULO_DO_EVENTO, ROTULO_DO_INGRESSO
 
     dados = {
@@ -121,4 +130,4 @@ def pagina(request: Request, nome: str, contexto: dict | None = None):
         "rotulo_do_ingresso": ROTULO_DO_INGRESSO,
     }
     dados.update(contexto or {})
-    return templates.TemplateResponse(request, nome, dados)
+    return templates.TemplateResponse(request, nome, dados, status_code=status_code)

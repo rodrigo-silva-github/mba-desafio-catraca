@@ -24,8 +24,7 @@ def _pagina_de_erro(request: Request, nome: str, contexto: dict, mensagem: str):
     R01 exige recusa com mensagem, não um 400 sem corpo (spec, decisão 3): o
     organizador volta ao formulário vendo o motivo, e nada foi gravado.
     """
-    resposta = web.pagina(request, nome, {**contexto, "erro": mensagem})
-    resposta.status_code = 400
+    resposta = web.pagina(request, nome, {**contexto, "erro": mensagem}, status_code=400)
     return resposta
 
 
