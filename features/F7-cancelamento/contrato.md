@@ -18,9 +18,66 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
   `/tmp/catraca-f7-cookA.txt`/`/tmp/catraca-f7-cookB.txt`.
 - Os arquivos de cookie (`/tmp/catraca-f7-*.txt`) são **privados desta feature de propósito**: assim a
   avaliação de F7 não colide com a de outra feature — nem com outra execução de F7 — na mesma máquina.
-- Estado de partida (segue o Fluxo do avaliador, passo 12): evento **E3** publicado (lotação 5,
-  R$ 50,00). Antes de cancelar: comprar E3 pela API com cartão `…0003` (lento, aprovado) → **T5**; e com
-  cartão `…0001` → **T6** (código **C6**), esperando T6 ficar `confirmed`.
+- Estado de partida: ver a seção **Estado de partida** abaixo — a seed cria só os usuários.
+
+## Estado de partida
+
+A **seed cria só os usuários** — os ids deste contrato têm de ser criados antes. Ele usa: **E1** e
+**E4** (de A, publicados), **E_DRAFT** (de A, rascunho) e **E3** (de A, publicado) com três ingressos
+comprados **antes** do cancelamento — **T5** (cartão `…0003`, lento, o gateway **aprova**), **T5b**
+(cartão `…0004`, lento, o gateway **recusa**) e **T6** (cartão `…0001`, confirma em 2–5 s; código
+**C6**) —, mais **T7** (cartão `…0002`, recusa rápida, para o X12). O cancelamento em si é o F7-C1.
+
+**Caminho rápido — o Fluxo do avaliador.** Rodar uma vez, do diretório do repositório:
+
+```bash
+WEB=$WEB KEY=$KEY ./scripts/fluxo-do-avaliador.sh
+```
+
+Leva ~3 min (esperas de 30 e 45 s de propósito) e imprime os ids que cria. Ele já cobre o caso do
+`…0003` (**T5** cancelado apesar da resposta tardia de aprovação, passos 12/14) e deixa **E3**
+cancelado com **T6** estornado, **E4** esgotado e **E1** publicado. Para o caso do `…0004` (X13) e os
+demais ids, use o caminho manual.
+
+**Caminho manual — exatamente o estado deste contrato.**
+
+```bash
+export WEB=http://localhost:8000
+export API=$WEB
+export KEY=catraca-parceiro-local
+export GW=http://localhost:8099     # gateway simulado (para inspecionar as cobranças no X13)
+JAR_A=/tmp/catraca-f7-cookA.txt
+JAR_B=/tmp/catraca-f7-cookB.txt
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+NOME_E3="E3 - Workshop"
+
+curl -s -c "$JAR_A" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
+curl -s -c "$JAR_B" -o /dev/null -d 'email=bruno.organizador@catraca.dev&senha=organizador123' "$WEB/entrar"
+
+criar() {  # nome lotacao preco -> id do evento
+  curl -s -b "$JAR_A" -c "$JAR_A" -D - -o /dev/null -X POST "$WEB/organizador/eventos" \
+    --data-urlencode "nome=$1" --data-urlencode "inicio=$MES_QUE_VEM" \
+    --data-urlencode "local=Bar do Zé" --data-urlencode "lotacao=$2" --data-urlencode "preco=$3" \
+  | grep -i '^location:' | sed 's#.*/organizador/eventos/##; s/?.*//' | tr -d '\r'
+}
+publicar() { curl -s -b "$JAR_A" -o /dev/null -X POST "$WEB/organizador/eventos/$1/publicar"; }
+comprar_api() { curl -s -X POST "$API/api/partner/events/$1/purchases" \
+  -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+  -d "{\"buyerEmail\":\"$2@example.com\",\"cardNumber\":\"$3\"}" | jq -r '.ticketId'; }
+
+E1=$(criar "E1 - Jazz no Porão" 5 "100,00"); publicar "$E1"     # usado no X14
+E4=$(criar "E4 - Rajada" 5 "10,00"); publicar "$E4"            # usado no F7-C4
+E_DRAFT=$(criar "E_DRAFT - Ensaio" 5 "50,00")                  # usado no X11 (rascunho)
+
+E3=$(criar "$NOME_E3" 5 "50,00"); publicar "$E3"               # alvo do cancelamento
+T5=$(comprar_api "$E3" t5 4000000000000003)    # aprova lento
+T5b=$(comprar_api "$E3" t5b 4000000000000004)  # recusa lento
+T6=$(comprar_api "$E3" t6 4000000000000001)    # confirma rápido
+T7=$(comprar_api "$E3" t7 4000000000000002)    # recusa rápida (X12)
+sleep 8   # T6 -> confirmed, T7 -> declined
+
+echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
+```
 
 ## Itens verificáveis
 

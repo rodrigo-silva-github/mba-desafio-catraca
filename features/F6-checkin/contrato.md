@@ -13,12 +13,94 @@ de organizador e recorte do evento próprio).
 - Endereços: `$WEB=http://localhost:8000`. A página de gestão é a URL própria do evento (R04), sob
   `$WEB/organizador/eventos/{id}`.
 - Contas da seed: organizador A, organizador B e (para X) participante. Credenciais no README.
-- Estado de partida: evento **E1** publicado com um ingresso **`confirmed`** (cartão `…0001`) cujo
-  código é **C1**, e um ingresso **`pending`** (cartão `…0004`) cujo código é **C2**. Um evento
-  cancelado **E3** com um `confirmed` cujo código é **C6**. Para os comandos com sessão, autenticar
-  como A guardando o cookie em `/tmp/catraca-f6-cookA.txt` (e B em `/tmp/catraca-f6-cookB.txt`).
+- Estado de partida: ver a seção **Estado de partida** abaixo — a seed cria só os usuários. Para os
+  comandos com sessão, autenticar como A guardando o cookie em `/tmp/catraca-f6-cookA.txt` (e B em
+  `/tmp/catraca-f6-cookB.txt`).
 - Os arquivos de cookie (`/tmp/catraca-f6-*.txt`) são **privados desta feature de propósito**: assim a
   avaliação de F6 não colide com a de outra feature — nem com outra execução de F6 — na mesma máquina.
+
+## Estado de partida
+
+A **seed cria só os usuários** — os ids deste contrato têm de ser criados antes. Ele usa: **E1**
+(publicado) com dois ingressos — **C1** (`confirmed`, comprado na vitrine com o cartão `…0001`) e
+**C2** (`pending`, comprado pela API com o cartão `…0004`) —, sendo **T1** o `ticketId` do ingresso de
+código C1; **E3** (cancelado) com um `confirmed` de código **C6**; e **E2** (outro evento) com um
+código qualquer, para o X09.
+
+**Caminho rápido — o Fluxo do avaliador.** Rodar uma vez, do diretório do repositório:
+
+```bash
+WEB=$WEB KEY=$KEY ./scripts/fluxo-do-avaliador.sh
+```
+
+Leva ~3 min (esperas de 30 e 45 s de propósito) e imprime os ids que cria (`E1 = evt_…`, `C1 = …`,
+`E3 = evt_…`, `C6 = …`). Ao final ele deixa **E1** publicado com o **C1 já com check-in** (passo 10) —
+então, para os itens que esperam "Entrada liberada" (F6-C1/C2/C3), é preciso **desfazer esse check-in**
+antes (o `update` está no caminho manual abaixo) —, **E3** cancelado e **E4**/**E5** esgotados.
+
+**Caminho manual — exatamente o estado deste contrato.**
+
+```bash
+export WEB=http://localhost:8000
+export API=$WEB
+export KEY=catraca-parceiro-local
+JAR_A=/tmp/catraca-f6-cookA.txt
+JAR_P=/tmp/catraca-f6-participante.txt
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+
+curl -s -c "$JAR_A" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
+curl -s -c "$JAR_P" -o /dev/null -d 'email=paula.participante@catraca.dev&senha=participante123' "$WEB/entrar"
+
+criar() {  # nome lotacao preco -> id do evento (o Location do 303 traz o id)
+  curl -s -b "$JAR_A" -c "$JAR_A" -D - -o /dev/null -X POST "$WEB/organizador/eventos" \
+    --data-urlencode "nome=$1" --data-urlencode "inicio=$MES_QUE_VEM" \
+    --data-urlencode "local=Bar do Zé" --data-urlencode "lotacao=$2" --data-urlencode "preco=$3" \
+  | grep -i '^location:' | sed 's#.*/organizador/eventos/##; s/?.*//' | tr -d '\r'
+}
+
+# E1 publicado
+E1=$(criar "E1 - Jazz no Porão" 3 "100,00")
+curl -s -b "$JAR_A" -o /dev/null -X POST "$WEB/organizador/eventos/$E1/publicar"
+
+# C1: compra na vitrine com o cartão 0001 (confirma em 2–5 s)
+curl -s -b "$JAR_P" -o /dev/null -X POST "$WEB/eventos/$E1/compras" --data-urlencode "cartao=4000000000000001"
+sleep 6
+C1=$(curl -s -b "$JAR_P" "$WEB/meus-ingressos" | grep -o 'class="codigo">[A-Z0-9]*' | head -1 | sed 's/.*>//')
+T1=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select id from ingressos where codigo='$C1'")
+
+# C2: compra pela API com o cartão 0004 (fica pending 30–40 s; o check-in de F6-C4 tem de ser feito
+# dentro dessa janela — depois ele vira declined, que ainda cai no ramo "não confirmado")
+C2=$(curl -s -X POST "$API/api/partner/events/$E1/purchases" \
+  -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"buyerEmail":"c2@example.com","cardNumber":"4000000000000004"}' | jq -r '.code')
+
+# E3 publicado, um confirmed (C6) e depois cancelado
+E3=$(criar "E3 - Workshop" 5 "50,00")
+curl -s -b "$JAR_A" -o /dev/null -X POST "$WEB/organizador/eventos/$E3/publicar"
+C6=$(curl -s -X POST "$API/api/partner/events/$E3/purchases" \
+  -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"buyerEmail":"c6@example.com","cardNumber":"4000000000000001"}' | jq -r '.code')
+sleep 6
+curl -s -b "$JAR_A" -o /dev/null -X POST "$WEB/organizador/eventos/$E3/cancelar"
+
+# E2 (outro evento), com um código, para o X09
+E2=$(criar "E2 - Roda de Conversa" 5 "20,00")
+curl -s -b "$JAR_A" -o /dev/null -X POST "$WEB/organizador/eventos/$E2/publicar"
+C3=$(curl -s -X POST "$API/api/partner/events/$E2/purchases" \
+  -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"buyerEmail":"c3@example.com","cardNumber":"4000000000000001"}' | jq -r '.code')
+
+echo "E1=$E1 C1=$C1 T1=$T1 C2=$C2 E3=$E3 C6=$C6 E2=$E2 C3=$C3"
+```
+
+**Os itens compartilham o C1.** F6-C1 usa o C1 ("Entrada liberada" e, na repetição, "já utilizado");
+F6-C2 e F6-C3 voltam a esperar "Entrada liberada". Cada item começa do **estado de partida** — do C1
+`confirmed` e **sem check-in**. Se você rodou o Fluxo (ou um item anterior), zere o check-in antes do
+item seguinte:
+
+```bash
+docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set check_in_em=null where codigo='$C1';"
+```
 
 ## Itens verificáveis
 
