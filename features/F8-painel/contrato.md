@@ -101,17 +101,20 @@ echo "E1=$E1 C1=$C1 E3=$E3 E4=$E4 E_FRESCO=$E_FRESCO CF=$CF"
 ## Itens verificáveis
 
 ### F8-C1 — Confirmados inclui os check-ins; Check-ins conta só confirmados com check-in
-- **Comando / efeito observável:** em E1, fazer check-in de um dos confirmados (ver F6) e abrir o
-  painel.
+- **Comando / efeito observável:** usar um ingresso **novo** (`$E_FRESCO`, que tem 2 confirmados e 0
+  check-ins) — **não** o `C1` de E1: depois do Fluxo inteiro o passo 10 já fez o check-in dele, e
+  repetir o `check-in codigo=C1` responderia "Ingresso já utilizado", sem exercitar a transição 0→1.
+  Vale igualmente um dos confirmados de `$E4` (5 confirmados, 0 check-ins). Fazer o check-in de um
+  confirmado do `$E_FRESCO` e abrir o painel.
   ```
-  curl -s -b /tmp/catraca-f8-cookA.txt -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'
-  curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E1"            # ler o bloco do painel
+  curl -s -b /tmp/catraca-f8-cookA.txt -X POST "$WEB/organizador/eventos/$E_FRESCO/check-in" -d "codigo=$CF"
+  curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E_FRESCO"      # ler o bloco do painel
   docker compose exec -T db psql -U catraca -d catraca -c \
     "select status, count(*) filter (where check_in_em is not null) as com_checkin, count(*) \
-     from ingressos where evento_id='<E1>' group by status;"
+     from ingressos where evento_id='$E_FRESCO' group by status;"
   ```
 - **Esperado:** após 1 check-in, **Confirmados continua igual** ao total `confirmed` (inclui o usado) e
-  **Check-ins = 1**.
+  **Check-ins = 1** (no `$E_FRESCO`: Confirmados 2, Check-ins 0 → 1).
 - **Evidência a arquivar:** o bloco do painel e a linha de contagem do banco.
 
 ### F8-C2 — Receita pelo preço de cada compra, não o preço atual
@@ -120,7 +123,7 @@ echo "E1=$E1 C1=$C1 E3=$E3 E4=$E4 E_FRESCO=$E_FRESCO CF=$CF"
   ```
   curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E1" | grep -o 'Receita[^0-9]*R\$ [0-9.,]*'
   docker compose exec -T db psql -U catraca -d catraca -c \
-    "select sum(preco_centavos) from ingressos where evento_id='<E1>' and status='confirmed';"
+    "select sum(preco_centavos) from ingressos where evento_id='$E1' and status='confirmed';"
   ```
 - **Esperado:** painel mostra **Receita R$ 350,00**; a soma no banco é `35000` centavos (não o preço
   atual do evento multiplicado pelo número de compras).
@@ -131,7 +134,7 @@ echo "E1=$E1 C1=$C1 E3=$E3 E4=$E4 E_FRESCO=$E_FRESCO CF=$CF"
   ```
   curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E3"
   docker compose exec -T db psql -U catraca -d catraca -c \
-    "select status, count(*) from ingressos where evento_id='<E3>' group by status;"
+    "select status, count(*) from ingressos where evento_id='$E3' group by status;"
   ```
 - **Esperado:** **Estornados** igual ao número de `refunded`; **Confirmados 0** e **Receita R$ 0,00**
   (os estornados não entram em nenhum dos dois).
@@ -141,7 +144,7 @@ echo "E1=$E1 C1=$C1 E3=$E3 E4=$E4 E_FRESCO=$E_FRESCO CF=$CF"
 - **Comando / efeito observável:**
   ```
   curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E1" | grep -o 'Vagas disponíveis[^0-9]*[0-9]*'
-  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E1\")) | .[0].availableSeats"
+  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c --arg e "$E1" 'map(select(.id==$e)) | .[0].availableSeats'
   curl -s -b /tmp/catraca-f8-cookA.txt "$WEB/organizador/eventos/$E3" | grep -o 'Vagas disponíveis[^0-9]*[0-9]*'   # 0
   ```
 - **Esperado:** em E1, o painel de Vagas disponíveis **iguala** o `availableSeats` da API; em E3
@@ -193,7 +196,7 @@ echo "E1=$E1 C1=$C1 E3=$E3 E4=$E4 E_FRESCO=$E_FRESCO CF=$CF"
 - **Comando / efeito observável:**
   ```
   curl -s -b /tmp/catraca-f8-cookB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Confirmados'          # 0
-  curl -s -b /tmp/catraca-f8-cookB.txt "$WEB/organizador/eventos/$E1" | grep -c '<nome de E1>'         # 0
+  curl -s -b /tmp/catraca-f8-cookB.txt "$WEB/organizador/eventos/$E1" | grep -c 'E1 - Jazz no Porão'    # 0
   ```
 - **Esperado:** nem pela lista da área de organizador nem pela URL direta B vê números (ou nome) do
   evento de A.
