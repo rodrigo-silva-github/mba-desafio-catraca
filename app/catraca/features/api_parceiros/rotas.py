@@ -188,7 +188,9 @@ async def comprar(request: Request, evento_id: str):
             canal=CANAL_PARCEIRO,
             comprador_email=buyer_email,
             comprador_usuario_id=None,
-            final_cartao=card_number,
+            # Só o FINAL do cartão é guardado e enviado ao gateway — é por ele que o
+            # gateway decide —, como na vitrine. O formato de 16 dígitos já foi validado.
+            final_cartao=card_number[-4:],
         )
         if resultado.erro == inventario.ERRO_EVENTO_INDISPONIVEL:
             raise EventoIndisponivel("Evento indisponível para compra.")
