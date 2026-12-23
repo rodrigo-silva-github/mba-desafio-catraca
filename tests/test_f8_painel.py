@@ -402,9 +402,8 @@ def test_x16_receita_de_tres_compras_reais_na_vitrine(base_url, banco) -> None:
     """
     with cliente(base_url) as organizador, cliente(base_url) as participante:
         entrar(organizador, *ORGANIZADOR_A)
-        evento = criar_e_publicar(
-            organizador, nome=f"X16 real {uuid.uuid4().hex[:6]}", lotacao=10, preco="100,00"
-        )
+        nome = f"X16 real {uuid.uuid4().hex[:6]}"
+        evento = criar_e_publicar(organizador, nome=nome, lotacao=10, preco="100,00")
 
         entrar(participante, *PARTICIPANTE)
         # 1ª e 2ª compras a R$ 100.
@@ -414,7 +413,9 @@ def test_x16_receita_de_tres_compras_reais_na_vitrine(base_url, banco) -> None:
             _esperar_confirmados(banco, evento, alvo)
 
         # O organizador muda o preço entre as compras: R$ 100 → R$ 150.
-        assert editar(organizador, evento, preco="150,00").status_code == 303
+        # `nome=nome` mantém o nome único do evento: sem ele, o atalho `editar` renomeia
+        # para o padrão dele e sujaria os testes alheios que procuram por outros nomes.
+        assert editar(organizador, evento, nome=nome, preco="150,00").status_code == 303
 
         # 3ª compra a R$ 150.
         compra = participante.post(f"/eventos/{evento}/compras", data={"cartao": CARTAO_APROVA_RAPIDO})
