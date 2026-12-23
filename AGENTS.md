@@ -28,9 +28,10 @@ Há **três comandos**, e eles bastam. Nenhum exige arquivo `.env` nem passo man
 | **derrubar** | `./scripts/down.sh` | encerra tudo que a subida iniciou: nenhuma porta responde, nenhum container do projeto continua vivo. |
 | **gates** | `./scripts/gates.sh` | sobe um ambiente isolado em modo rápido, roda **lint + testes automatizados** (incluindo a rajada de concorrência de R07) e derruba o ambiente no fim, inclusive quando falha. |
 
-Extras: `./scripts/seed.sh` recarrega a seed (idempotente) e
-`docker compose --profile testes run --rm testes pytest -q /testes` roda a suíte contra
-o ambiente que já está no ar.
+Extras: `./scripts/seed.sh` recarrega a seed (idempotente),
+`./scripts/fluxo-do-avaliador.sh` roda os passos 1 a 16 do fluxo do avaliador conferindo
+cada resultado esperado (86 verificações) e `docker compose --profile testes run --rm testes
+pytest -q /testes` roda a suíte contra o ambiente que já está no ar.
 
 ## Endereços
 

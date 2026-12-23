@@ -99,6 +99,7 @@ services:
     volumes:
       - ./tests:/testes
       - ./app:/srv/app:ro
+      - ./scripts:/scripts:ro
     depends_on:
       app:
         condition: service_healthy
