@@ -13,9 +13,10 @@ O corpo de erro é sempre `{"error": "<codigo>"}`, com essas strings exatas.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 
-from ...dominio.erros import NaoImplementado
+from ...config import CONFIG
+from ...dominio.erros import ChaveInvalida, NaoImplementado
 
 roteador = APIRouter(prefix="/api/partner", tags=["parceiros"])
 
@@ -32,10 +33,16 @@ def exigir_chave(x_api_key: str | None = Header(default=None, alias="X-Api-Key")
     Sem cabeçalho ou com chave diferente: 401 com `{"error":"unauthorized"}` — nas
     TRÊS rotas, e antes de qualquer outra verificação.
     """
-    raise NaoImplementado("F5: exigir_chave")
+    if not x_api_key or x_api_key != CONFIG.partner_api_key:
+        raise ChaveInvalida("Chave de parceiro ausente ou inválida.")
 
 
-@roteador.get("/events")
+# Todas as rotas da API de parceiros exigem a chave. Como dependência de rota, ela roda
+# ANTES do corpo e antes de qualquer acesso ao banco: é o que garante o 401 primeiro.
+EXIGE_CHAVE = [Depends(exigir_chave)]
+
+
+@roteador.get("/events", dependencies=EXIGE_CHAVE)
 def listar_eventos(request: Request):
     """GET /api/partner/events -> 200 com os eventos publicados e não cancelados (R02).
 
@@ -52,7 +59,7 @@ def listar_eventos(request: Request):
     raise NaoImplementado("F5: listar_eventos")
 
 
-@roteador.post("/events/{evento_id}/purchases")
+@roteador.post("/events/{evento_id}/purchases", dependencies=EXIGE_CHAVE)
 def comprar(request: Request, evento_id: str):
     """POST /api/partner/events/{eventId}/purchases -> 202.
 
@@ -71,7 +78,7 @@ def comprar(request: Request, evento_id: str):
     raise NaoImplementado("F5: comprar")
 
 
-@roteador.get("/tickets/{ticket_id}")
+@roteador.get("/tickets/{ticket_id}", dependencies=EXIGE_CHAVE)
 def consultar_ingresso(request: Request, ticket_id: str):
     """GET /api/partner/tickets/{ticketId} -> 200, de QUALQUER canal de venda (R09).
 
