@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+
 # Velocidades aceitas em GATEWAY_SPEED.
 VELOCIDADE_PADRAO = "normal"
 VELOCIDADE_RAPIDA = "rapido"
@@ -9,6 +11,22 @@ VELOCIDADE_RAPIDA = "rapido"
 # Fator aplicado no modo rápido. O modo rápido NUNCA muda o veredicto — só o atraso.
 FATOR_RAPIDO = 10.0
 PISO_RAPIDO = 0.2
+
+# Resultados possíveis da decisão.
+APROVADO = "approved"
+RECUSADO = "declined"
+
+# A tabela do brief: final do cartão -> (resultado, faixa de atraso em segundos).
+# O atraso é SORTEADO dentro da faixa (não fixo).
+TABELA = {
+    "0001": (APROVADO, (2.0, 5.0)),
+    "0002": (RECUSADO, (2.0, 5.0)),
+    "0003": (APROVADO, (30.0, 40.0)),
+    "0004": (RECUSADO, (30.0, 40.0)),
+}
+
+# Qualquer outro final recusa, na faixa rápida.
+FAIXA_PADRAO = (2.0, 5.0)
 
 
 def decidir(final_do_cartao: str) -> tuple[str, float]:
@@ -26,7 +44,9 @@ def decidir(final_do_cartao: str) -> tuple[str, float]:
     `GATEWAY_SPEED=rapido` divide o atraso por 10 (piso de 0,2 s) e mantém o
     resultado igual; `normal` é o padrão e é o modo que o avaliador usa.
     """
-    raise NotImplementedError("F3/gateway: decidir")
+    final = (final_do_cartao or "").strip()
+    resultado, (minimo, maximo) = TABELA.get(final, (RECUSADO, FAIXA_PADRAO))
+    return resultado, random.uniform(minimo, maximo)
 
 
 def velocidade() -> str:
