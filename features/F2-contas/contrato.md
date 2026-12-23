@@ -19,20 +19,43 @@
    ```
    WEB=http://localhost:8000
    API=http://localhost:8000
+   KEY=catraca-parceiro-local                                  # chave de parceiro (X-Api-Key)
    ORG_A_EMAIL=ana.organizadora@catraca.dev; ORG_A_SENHA=organizador123
    ORG_B_EMAIL=bruno.organizador@catraca.dev; ORG_B_SENHA=organizador123
    PART_EMAIL=paula.participante@catraca.dev;  PART_SENHA=participante123
    ```
 3. Sessões em cookie jars (usadas nos itens):
    ```
-   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f2-orgA.txt -b /tmp/catraca-f2-orgA.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" -o /dev/null
-   curl -s -c /tmp/orgB.txt -b /tmp/orgB.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f2-orgB.txt -b /tmp/catraca-f2-orgB.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$ORG_B_EMAIL" --data-urlencode "senha=$ORG_B_SENHA" -o /dev/null
-   curl -s -c /tmp/part.txt -b /tmp/part.txt -X POST "$WEB/entrar" \
+   curl -s -c /tmp/catraca-f2-part.txt -b /tmp/catraca-f2-part.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null
    ```
-4. Inspeção do banco:
+   Os arquivos de cookie (`/tmp/catraca-f2-*.txt`) são **privados desta feature de propósito**: assim
+   a avaliação de F2 não colide com a de outra feature — nem com outra execução de F2 — rodando ao
+   mesmo tempo na mesma máquina.
+4. **De onde vêm `$E1` e `$C1`** (a seed só cria os três usuários; **não** cria evento):
+   - **`$E1`** — o organizador A **cria e publica** um evento pela própria interface; o `id` (`evt_…`)
+     sai no `Location` do `303` da criação.
+   - **`$C1`** — um ingresso **confirmado** de `$E1`: compre pela **API de parceiros** com o cartão
+     `…0001` (aprova rápido) e leia o `code` de 8 caracteres que o `202` devolve. É esse código que os
+     itens X03/X10 usam.
+   ```
+   # $E1: A cria e publica (o id evt_… sai no redirect)
+   curl -s -b /tmp/catraca-f2-orgA.txt -X POST "$WEB/organizador/eventos" \
+     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-06-01T20:00' \
+     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=100.00' \
+     -o /dev/null -w '%{redirect_url}\n'          # .../organizador/eventos/evt_XXXX  →  E1=evt_XXXX
+   curl -s -b /tmp/catraca-f2-orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null
+   # $C1: compra pela API (o cartão …0001 confirma em 2–5 s); o `code` do 202 é o C1
+   T1=$(curl -s -X POST "$API/api/partner/events/$E1/purchases" -H "X-Api-Key: $KEY" \
+     -H 'Content-Type: application/json' \
+     -d '{"buyerEmail":"t@example.com","cardNumber":"4000000000000001"}' | jq -r .ticketId)
+   C1=$(curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T1" | jq -r .code)
+   ```
+5. Inspeção do banco:
    ```
    psql_catraca() { docker compose exec -T db psql -U catraca -d catraca -c "$1"; }
    ```
@@ -42,10 +65,10 @@
 ### F2-C1 — Participante cria conta e passa a ver "Meus ingressos"
 - **Comando / efeito observável:**
   ```
-  curl -s -c /tmp/nova.txt -X POST "$WEB/criar-conta" \
+  curl -s -c /tmp/catraca-f2-nova.txt -X POST "$WEB/criar-conta" \
     --data-urlencode 'nome=Ana' --data-urlencode 'email=ana+nova@example.com' --data-urlencode 'senha=trocar123' \
     -o /dev/null -w '%{http_code}\n'
-  curl -s -b /tmp/nova.txt "$WEB/meus-ingressos" -o /dev/null -w '%{http_code}\n'
+  curl -s -b /tmp/catraca-f2-nova.txt "$WEB/meus-ingressos" -o /dev/null -w '%{http_code}\n'
   psql_catraca "select papel from usuarios where email='ana+nova@example.com';"
   ```
 - **Esperado:** cadastro → `303` (já logado); `/meus-ingressos` → `200` (página de "Meus ingressos",
@@ -70,9 +93,9 @@
 ### F2-C3 — Organizador da seed só vê os próprios eventos, inclusive pela URL direta
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 200 (E1 é de A)
-  curl -s -b /tmp/orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404 (E1 não é de B)
-  curl -s -b /tmp/orgB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'          # 0
+  curl -s -b /tmp/catraca-f2-orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 200 (E1 é de A)
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404 (E1 não é de B)
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'          # 0
   ```
 - **Esperado:** dono → `200`; outro organizador → `404` e o nome do evento **não** aparece no corpo
   (`0`). (R13)
@@ -82,8 +105,8 @@
 - **Comando / efeito observável:**
   ```
   curl -s "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code} %{redirect_url}\n'   # visitante: 303 /entrar
-  curl -s -b /tmp/part.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'  # participante: 403
-  curl -s -b /tmp/part.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'         # 0
+  curl -s -b /tmp/catraca-f2-part.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'  # participante: 403
+  curl -s -b /tmp/catraca-f2-part.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'         # 0
   ```
 - **Esperado:** visitante → `303` para `/entrar`; participante → `403` sem nenhum dado do evento
   (`0`). (R13)
@@ -105,7 +128,7 @@
 ### X01 — E01 F2→F1 (sessão do organizador na página de gestão)
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'   # ≥1 (formulário)
+  curl -s -b /tmp/catraca-f2-orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'   # ≥1 (formulário)
   curl -s "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'                    # 0 (deslogado)
   ```
 - **Esperado:** logado como dono → o formulário aparece; deslogado → sem formulário e sem o nome do
@@ -116,8 +139,8 @@
 - **Comando / efeito observável:** (verificável a partir da **onda 2**, depois do merge de F4)
   ```
   # participante ana compra E1 (vitrine), depois:
-  curl -s -b /tmp/nova.txt "$WEB/meus-ingressos" | grep -c 'Jazz no Porão'     # ≥1 (é a compradora)
-  curl -s -b /tmp/part.txt "$WEB/meus-ingressos" | grep -c 'Jazz no Porão'     # 0 (outro participante)
+  curl -s -b /tmp/catraca-f2-nova.txt "$WEB/meus-ingressos" | grep -c 'Jazz no Porão'     # ≥1 (é a compradora)
+  curl -s -b /tmp/catraca-f2-part.txt "$WEB/meus-ingressos" | grep -c 'Jazz no Porão'     # 0 (outro participante)
   ```
 - **Esperado:** o ingresso aparece na lista de quem comprou e **não** na de outro participante. Depende
   de F4 (onda 2). (R09)
@@ -126,7 +149,7 @@
 ### X10 — E10 F2→F6 (organizador B não faz check-in no evento de A)
 - **Comando / efeito observável:** (verificável a partir da **onda 3**, depois do merge de F6)
   ```
-  curl -s -b /tmp/orgB.txt -X POST "$WEB/organizador/eventos/$E1/check-in" \
+  curl -s -b /tmp/catraca-f2-orgB.txt -X POST "$WEB/organizador/eventos/$E1/check-in" \
     --data-urlencode 'codigo='$C1 -o /dev/null -w '%{http_code}\n'
   psql_catraca "select check_in_em from ingressos where codigo='$C1';"          # continua NULL
   ```
@@ -137,7 +160,7 @@
 ### X14 — E14 F2→F7 (organizador B não cancela o evento de A)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
-  curl -s -b /tmp/orgB.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'
+  curl -s -b /tmp/catraca-f2-orgB.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'
   psql_catraca "select status from eventos where id='$E1';"                      # continua published
   ```
 - **Esperado:** B recebe `404`/`403`; E1 segue `published`. Depende de F7 (onda 4). (R13, R11)
@@ -146,8 +169,8 @@
 ### X18 — E18 F2→F8 (organizador B não vê o painel de A)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F8)
   ```
-  curl -s -b /tmp/orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404
-  curl -s -b /tmp/orgB.txt "$WEB/organizador/eventos/$E1" | grep -Eic 'confirmados|receita'  # 0
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" | grep -Eic 'confirmados|receita'  # 0
   ```
 - **Esperado:** B não obtém nenhum número do painel de E1, nem pela lista nem pela URL direta.
   Depende de F8 (onda 4) para o conteúdo do painel e de F1 para a página. (R13, R12)
