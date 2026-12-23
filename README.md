@@ -45,8 +45,11 @@ docker compose --profile testes run --rm testes \
 ```
 
 O `fluxo-do-avaliador.sh` executa os passos 1 a 16 do brief e **confere** cada resultado
-esperado: são 86 verificações, e ele sai com erro dizendo o que se esperava e o que veio,
-em vez de imprimir o que aconteceu para alguém conferir a olho. Contra um banco já usado,
+esperado: são 92 verificações, e ele sai com erro dizendo o que se esperava e o que veio,
+em vez de imprimir o que aconteceu para alguém conferir a olho. Duas delas não se contentam
+com o texto na tela: a confirmação do ingresso é **cronometrada** (o teto de 5 s de X05/R08
+é medido, não presumido) e o `entregue` do gateway é conferido para provar que a resposta
+tardia chegou ao produto. Contra um banco já usado,
 passe um sufixo (`SUFIXO=abc`) para os nomes dos eventos não colidirem.
 
 O modo padrão usa o **gateway de pagamento simulado** deste repositório e **não exige
@@ -237,9 +240,13 @@ tempo sobrescreviam o cookie uns dos outros. O sintoma apareceu como "a sessão 
 valer" no meio da avaliação, e podia muito bem ter sido lido como defeito de produto.
 Corrigidos nas PRs #14 e #17, cada comando corrigido rodado de verdade antes do commit.
 
-Depois do último merge, o fluxo foi rodado do zero, a partir de um clone limpo: **86
-verificações, 0 falhas**; gates verdes (lint + 149 testes); e, depois de derrubar, nenhuma
-porta respondendo e nenhum container do projeto vivo. As saídas cruas das duas levas de
+Depois do último merge, o fluxo foi rodado do zero, a partir de um clone limpo: **92
+verificações, 0 falhas**; gates verdes (lint + 151 testes); e, depois de derrubar, nenhuma
+porta respondendo e nenhum container do projeto vivo. Um terceiro momento veio depois, com
+a auditoria externa: os defeitos de produto que ela levantara foram **reproduzidos** antes
+de corrigidos, e as lacunas de verificação dos contratos foram fechadas — está em
+[`docs/evidencias/auditoria-externa-validada.md`](docs/evidencias/auditoria-externa-validada.md).
+As saídas cruas das duas levas de
 avaliação e dessa verificação estão em
 [`docs/evidencias/avaliacao-e-verificacao-final.md`](docs/evidencias/avaliacao-e-verificacao-final.md).
 
