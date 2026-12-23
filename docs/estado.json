@@ -1,7 +1,7 @@
 {
   "projeto": "Catraca",
   "descricao": "MVP de venda de ingressos para eventos pequenos, construído em modo agente sobre o brief da fundadora.",
-  "atualizadoEm": "2026-12-23T20:51:43Z",
+  "atualizadoEm": "2026-12-23T21:05:00Z",
   "branch": "main",
   "ondas": [
     {
@@ -16,13 +16,15 @@
       "id": "onda-2",
       "paralela": false,
       "features": ["F4"],
-      "status": "em andamento"
+      "status": "integrada",
+      "pullRequests": [5],
+      "nota": "A rajada de R07 (30 compras simultâneas para 5 vagas, 3 rodadas) passa nas 3. Os quatro testes de F2 que esperavam a rota de compra ficaram verdes sem que nenhum deles fosse editado."
     },
     {
       "id": "onda-3",
       "paralela": true,
       "features": ["F5", "F6"],
-      "status": "pendente"
+      "status": "em andamento"
     },
     {
       "id": "onda-4",
@@ -66,9 +68,9 @@
       "id": "F4",
       "nome": "Vagas, compra na vitrine e Meus ingressos",
       "onda": 2,
-      "status": "em andamento",
+      "status": "integrada",
       "branch": "feat/F4-vagas-e-compra",
-      "pullRequest": null,
+      "pullRequest": 5,
       "relatorioMaisRecente": null,
       "relatorios": []
     },
