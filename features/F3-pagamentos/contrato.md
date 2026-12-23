@@ -213,19 +213,24 @@
 ### X05 — E05 F3→F4 (aprovado sai de `pending` para `confirmed` em até 5 s)
 - **Comando / efeito observável:** (status verificável na **onda 2**; a parte do painel, na **onda 4**)
   ```
-  EC=$(novo_evento 5 100.00 "Cartoes X05"); T=$(compra_api $EC 4000000000000001)
-  # O `…0001` é aprovado com atraso sorteado entre 2 s e 5 s, e ainda falta a volta do callback:
-  # um `sleep 5` fixo cai na borda e às vezes lê `pending`. Consultamos até virar, com teto folgado.
-  espera_status $T confirmed 15                                              # confirmed
+  EC=$(novo_evento 5 100.00 "Cartoes X05")
+  INICIO=$(date +%s%N)                       # o teto de X05 conta da COMPRA
+  T=$(compra_api $EC 4000000000000001)
+  espera_status $T confirmed 6 >/dev/null
+  echo "gastou $(( ($(date +%s%N) - INICIO) / 1000000 )) ms"     # tem de ser <= 5000
+  echo $(status_do_ingresso $T)                                  # confirmed
   docker compose exec -T db psql -U catraca -d catraca -c \
     "select count(*) from ingressos where evento_id='$EC' and status='confirmed';"   # 1
   # (painel — onda 4, F8): curl -s -b /tmp/catraca-f3-orgA.txt "$WEB/organizador/eventos/$EC" | grep -i 'confirmados'
   ```
 - **Esperado:** com o final `0001`, o ingresso **transiciona** de `pending` para `confirmed` e a
-  contagem de confirmados do evento vira `1` (o número do painel é verificado na onda 4). A janela de
-  R08 (2–5 s) é do atraso do gateway; o comando prova a transição com teto de folga, não a latência
-  exata. Depende de F4 (onda 2). (R08, R12)
-- **Evidência a arquivar:** o status e a contagem.
+  contagem de confirmados do evento vira `1` (o número do painel é verificado na onda 4). O número
+  impresso é o que X05 cobra — **até 5 000 ms contados da compra** — e é ele que tem de ser conferido:
+  esperar até virar, com teto folgado, provaria a transição e deixaria passar um produto que só
+  confirmasse no sexto segundo. A faixa de 2–5 s é o atraso **sorteado** do gateway, e o teto dele é
+  sorteado até 4,5 s para a volta do callback caber dentro do mesmo limite de 5 s (ver
+  `gateway/gateway/regras.py`, `MARGEM_DO_CALLBACK`). Depende de F4 (onda 2). (R08, R12)
+- **Evidência a arquivar:** o status, o tempo gasto em ms e a contagem.
 
 ### X13 — E13 F3→F7 (resposta tardia de `0004` não tira o `cancelled`)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
@@ -234,10 +239,15 @@
   curl -s -b /tmp/catraca-f3-orgA.txt -X POST "$WEB/organizador/eventos/$EC/cancelar" -o /dev/null         # < 30 s
   sleep 45
   status_ticket $T                                                                  # cancelled
+  # a resposta do gateway chegou DE FATO, depois do cancelamento — e foi entregue ao produto:
+  ref=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select referencia_pagamento from ingressos where id='$T'")
+  curl -s "$GW/cobrancas" | jq -c --arg r "$ref" '.[] | select(.referencia==$r) | {resultado, entregue, entregue_em}'   # declined, entregue:true
   ```
 - **Esperado:** 45 s depois (quando o gateway responde "recusado"), o ingresso continua `cancelled`.
-  Depende de F7 (onda 4). (R11)
-- **Evidência a arquivar:** o status final e os instantes.
+  O `entregue: true` é o que fecha o item: um produto que **nunca entregasse** o callback deixaria o
+  ingresso `cancelled` do mesmo jeito e passaria; com ele, a prova é que a recusa tardia **chegou** e
+  foi **ignorada**. Depende de F7 (onda 4). (R11)
+- **Evidência a arquivar:** o status final, os instantes e o `entregue`/`entregue_em` da cobrança.
 
 ## Mapa critério → item
 

@@ -136,16 +136,25 @@
 - **Comando / efeito observável:**
   ```
   curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'
-  # E1 está PUBLISHED: a página hospeda editar/cancelar/check-in/painel. O bloco "publicar" só
-  # existe em rascunho (ver X11), então não faz sentido procurá-lo aqui. Conferimos as ações
-  # que a URL própria realmente serve nesse estado:
+  # E1 está PUBLISHED: a página hospeda editar/cancelar/check-in/painel.
   curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" \
+    | grep -Eo '/organizador/eventos/[^"]*/(editar|cancelar|check-in|publicar)'
+  # O bloco "publicar" só existe em rascunho — e é a MESMA URL própria que o hospeda.
+  # Criar sem publicar (o `Location` da criação é o endereço de gestão do evento criado):
+  DR=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+        --data-urlencode 'nome=Blues em Rascunho' --data-urlencode 'inicio=2027-02-20T21:00' \
+        --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' \
+        -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+        | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$DR" \
     | grep -Eo '/organizador/eventos/[^"]*/(editar|cancelar|check-in|publicar)'
   ```
 - **Esperado:** `200`; o HTML traz os blocos de edição, cancelamento e check-in (e, com F8 na
-  `main`, o painel) — é a **mesma** página de gestão do evento. O bloco de publicação só aparece em
-  evento `draft`. (R04)
-- **Evidência a arquivar:** código HTTP e o trecho de HTML com os blocos presentes no estado.
+  `main`, o painel) — é a **mesma** página de gestão do evento. E no `draft` a **mesma** URL traz o
+  bloco `publicar`: publicar é uma ação do evento, servida pela URL própria dele — não uma tela à
+  parte. (R04)
+- **Evidência a arquivar:** os dois códigos HTTP e os dois trechos de HTML — os blocos presentes no
+  estado publicado e o `publicar` presente no rascunho.
 
 ### X01 — E01 F2→F1 (sessão do organizador na página de gestão)
 - **Comando / efeito observável:**

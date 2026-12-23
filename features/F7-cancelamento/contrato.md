@@ -109,9 +109,15 @@ corrida da resposta tardia, deixa de exercitar o caso `pending → cancelled`.
   docker compose exec -T db psql -U catraca -d catraca -c \
     "select status, count(*) from ingressos where evento_id='$E3' group by status;"
   ```
-- **Esperado:** T6 (`confirmed`) vira `refunded` e T5 (`pending`) vira `cancelled` em **até 10 s**
-  após o cancelamento.
-- **Evidência a arquivar:** os dois status e a contagem por status no banco.
+- **Esperado:** T6 (`confirmed`) vira `refunded` e T5 (`pending`) vira `cancelled` em **até 10 s** após o
+  cancelamento — e o tempo é **medido**, não presumido: o relógio começa no POST do cancelamento de E3
+  (F7-C1) e para quando os dois status viram.
+  ```
+  # imediatamente ANTES do POST do cancelamento (F7-C1):  INICIO=$(date +%s%N)
+  # depois de `espera_status $T6 refunded 10` e `espera_status $T5 cancelled 10`:
+  echo "gastou $(( ($(date +%s%N) - INICIO) / 1000000 )) ms"    # tem de ser <= 10000
+  ```
+- **Evidência a arquivar:** os dois status, o tempo gasto em ms e a contagem por status no banco.
 
 ### F7-C3 — Irreversível: não edita nem republica
 - **Comando / efeito observável:**
@@ -172,14 +178,18 @@ corrida da resposta tardia, deixa de exercitar o caso `pending → cancelled`.
   # a resposta do gateway chegou de fato — e com o resultado que a tabela manda:
   ref5=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select referencia_pagamento from ingressos where id='$T5'")
   ref5b=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select referencia_pagamento from ingressos where id='$T5b'")
-  curl -s "$GW/cobrancas" | jq -c --arg r "$ref5"  '.[] | select(.referencia==$r) | {final_cartao, resultado}'   # 0003 approved
-  curl -s "$GW/cobrancas" | jq -c --arg r "$ref5b" '.[] | select(.referencia==$r) | {final_cartao, resultado}'   # 0004 declined
+  curl -s "$GW/cobrancas" | jq -c --arg r "$ref5"  '.[] | select(.referencia==$r) | {final_cartao, resultado, entregue, entregue_em}'   # 0003 approved, entregue:true
+  curl -s "$GW/cobrancas" | jq -c --arg r "$ref5b" '.[] | select(.referencia==$r) | {final_cartao, resultado, entregue, entregue_em}'   # 0004 declined, entregue:true
   ```
 - **Esperado:** o gateway grava **`approved`** na cobrança de T5 (`…0003`) e **`declined`** na de T5b
   (`…0004`) — as duas chegaram **depois** do cancelamento — e **os dois ingressos continuam
   `cancelled`**. A resposta tardia **não** muda o status (blindagem em `aplicar_resultado`, F3).
-- **Evidência a arquivar:** os dois status (`cancelled`) e as duas cobranças no gateway
-  (`approved`/`declined`).
+  As duas cobranças têm ainda **`entregue: true`** (com `entregue_em` preenchido no gateway): sem isso
+  o item seria fraco — um produto que **nunca entregasse** o callback deixaria o ingresso `cancelled`
+  do mesmo jeito e passaria. Com `entregue`, a prova é o caminho inteiro: a resposta chegou ao produto
+  e o produto a ignorou.
+- **Evidência a arquivar:** os dois status (`cancelled`), as duas cobranças no gateway
+  (`approved`/`declined`) e o `entregue`/`entregue_em` de cada uma.
 
 ### X14 — Organizador B recebe recusa; o evento de A continua publicado
 > Cross-feature da aresta E14 (F2→F7). **Pressupõe F2 na `main`.** Verificável na onda 4.
