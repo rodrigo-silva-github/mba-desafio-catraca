@@ -39,13 +39,15 @@ def exigir_chave(x_api_key: str | None = Header(default=None, alias="X-Api-Key")
 def listar_eventos(request: Request):
     """GET /api/partner/events -> 200 com os eventos publicados e não cancelados (R02).
 
-    Cada item, exatamente:
+    A resposta é um **array JSON no topo** (não um objeto com uma chave `events`).
+    Cada item, exatamente estas cinco chaves:
 
-        { "id": "evt_8f2k", "name": "Jazz no Porão",
-          "startsAt": "2026-12-05T21:00:00-03:00",
-          "priceCents": 10000, "availableSeats": 2 }
+        [{ "id": "evt_8f2k", "name": "Jazz no Porão",
+           "startsAt": "2026-12-05T21:00:00-03:00",
+           "priceCents": 10000, "availableSeats": 2 }]
 
-    `availableSeats` é o número de R05 — o mesmo que a vitrine mostra.
+    `availableSeats` é o número de R05 — o mesmo que a vitrine mostra. `startsAt` sai
+    no fuso do produto (`America/Sao_Paulo`), com o offset explícito.
     """
     raise NaoImplementado("F5: listar_eventos")
 
