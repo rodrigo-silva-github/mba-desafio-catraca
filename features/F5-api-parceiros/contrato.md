@@ -14,16 +14,73 @@ a ordem de validação de erros.
 - Endereços: `$WEB=http://localhost:8000` (produto) e `$API=http://localhost:8000` (API de parceiros,
   mesmo host, sob `/api/partner`).
 - Chave de parceiro: `$KEY` = valor de `X-Api-Key` documentado no README.
-- Estado de partida para os itens: um evento **E1** publicado, não cancelado, lotação ≥ 2, R$ 100,00,
-  data no futuro; o seu `id` em `$E1`. Um evento **E_DRAFT** em rascunho e um **E_CHEIO** sem vaga
-  disponível. As compras confirmam/recusam conforme o final do cartão (modo padrão do gateway).
+- Estado de partida: ver a seção **Estado de partida** abaixo — a seed cria só os usuários, então os
+  ids `$E1`/`$E_DRAFT`/`$E_CHEIO` têm de ser criados antes.
+- As compras confirmam/recusam conforme o final do cartão (modo padrão do gateway).
+
+## Estado de partida
+
+A **seed cria só os usuários** (organizador A, organizador B e participante) — nenhum evento. Os ids
+que este contrato usa (`$E1`, `$E_DRAFT`, `$E_CHEIO`) têm de ser criados antes de rodar os itens. Há
+dois caminhos.
+
+**Caminho rápido — o Fluxo do avaliador.** Rodar uma vez, do diretório do repositório:
+
+```bash
+WEB=$WEB KEY=$KEY ./scripts/fluxo-do-avaliador.sh
+```
+
+Leva ~3 min (tem esperas de 30 e 45 s de propósito) e imprime, no meio da saída, os ids que cria
+(`E1 = evt_…`, `E2 = evt_…`, `E3 = evt_…`, `E4 = evt_…`, `E5 = evt_…`, `C1 = …`, `C6 = …`). Ao final
+ele deixa **E1** publicado (com três ingressos `confirmed` — o `C1` comprado na vitrine e `T3`/`T4`
+comprados pela API — e o `C1` já com check-in), **E3** cancelado, **E4** e **E5** esgotados. Esse
+estado serve para ver o produto inteiro, **mas o `E1` do Fluxo termina esgotado** (passo 9): os itens
+que compram em `$E1` (F5-C2, F5-C6 e X07) precisam de um `$E1` **com vaga**.
+
+**Caminho manual — exatamente o estado deste contrato.** Cria `$E1` (publicado, lotação 2, R$ 100,00,
+com vaga), `$E_DRAFT` (rascunho) e `$E_CHEIO` (publicado, lotação 1, lotado por uma compra da API):
+
+```bash
+export WEB=http://localhost:8000
+export API=$WEB                 # a API de parceiros vive sob $WEB/api/partner
+export KEY=catraca-parceiro-local
+JAR=/tmp/catraca-f5-cookA.txt
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+
+# login do organizador A (dono dos eventos deste contrato)
+curl -s -c "$JAR" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
+
+criar() {  # nome  lotacao  preco  -> id do evento no stdout (o Location do 303 traz o id)
+  curl -s -b "$JAR" -c "$JAR" -D - -o /dev/null -X POST "$WEB/organizador/eventos" \
+    --data-urlencode "nome=$1" --data-urlencode "inicio=$MES_QUE_VEM" \
+    --data-urlencode "local=Bar do Zé" --data-urlencode "lotacao=$2" \
+    --data-urlencode "preco=$3" \
+  | grep -i '^location:' | sed 's#.*/organizador/eventos/##; s/?.*//' | tr -d '\r'
+}
+
+E1=$(criar "E1 - Jazz no Porão" 2 "100,00")        # publicado, com vaga
+curl -s -b "$JAR" -o /dev/null -X POST "$WEB/organizador/eventos/$E1/publicar"
+
+E_DRAFT=$(criar "E_DRAFT - Ensaio" 5 "50,00")      # fica em rascunho (não publicar)
+
+E_CHEIO=$(criar "E_CHEIO - Show Lotado" 1 "20,00") # publicado, sem vaga
+curl -s -b "$JAR" -o /dev/null -X POST "$WEB/organizador/eventos/$E_CHEIO/publicar"
+curl -s -o /dev/null -X POST "$API/api/partner/events/$E_CHEIO/purchases" \
+  -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"buyerEmail":"cheio@example.com","cardNumber":"4000000000000001"}'
+
+echo "E1=$E1 E_DRAFT=$E_DRAFT E_CHEIO=$E_CHEIO"
+```
+
+Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `ticketId` e o `code`).
 
 ## Itens verificáveis
 
 ### F5-C1 — Só publicados não cancelados, com `availableSeats` de R05
 - **Comando / efeito observável:**
   ```
-  curl -s -w '\n%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c '.[]'
+  curl -s -o /tmp/f5-lista.json -w '%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/events"
+  jq -c '.[]' /tmp/f5-lista.json
   ```
 - **Esperado:** HTTP `200`; array JSON em que só aparecem eventos `published` e não `cancelled`. Cada
   item tem exatamente `id` (string), `name`, `startsAt` (ISO-8601 com offset), `priceCents` (inteiro)
@@ -65,7 +122,8 @@ a ordem de validação de erros.
 ### F5-C4 — Consulta do ingresso; inexistente dá 404
 - **Comando / efeito observável:**
   ```
-  curl -s -w '\n%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T" | jq .
+  curl -s -o /tmp/f5-ticket.json -w '%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T"
+  jq . /tmp/f5-ticket.json
   curl -s -w '\n%{http_code}\n' -H "X-Api-Key: $KEY" "$API/api/partner/tickets/tkt_inexistente"
   ```
 - **Esperado:** primeiro: `200 {ticketId, code, eventId, status, checkedIn}` com `status` no
@@ -77,10 +135,20 @@ a ordem de validação de erros.
 ### F5-C5 — Sem chave ou chave inválida: 401 nas três rotas
 - **Comando / efeito observável:**
   ```
-  for u in "events" "events/$E1/purchases" "tickets/$T"; do
-    echo -n "sem chave: "; curl -s -o /dev/null -w '%{http_code}\n' "$API/api/partner/$u"
-    echo -n "chave errada: "; curl -s -w ' %{http_code}\n' -H 'X-Api-Key: errada' "$API/api/partner/$u"
+  # as duas GET (a listagem e a consulta do ingresso)
+  for u in "events" "tickets/$T"; do
+    echo -n "sem chave ($u): "; curl -s -o /dev/null -w '%{http_code}\n' "$API/api/partner/$u"
+    echo -n "chave errada ($u): "; curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Api-Key: errada' "$API/api/partner/$u"
   done
+  # o POST da compra — a rota é POST: chamá-la com GET devolve 405, não 401
+  echo -n "sem chave (POST purchases): "
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/api/partner/events/$E1/purchases" \
+    -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
+  echo -n "chave errada (POST purchases): "
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/api/partner/events/$E1/purchases" \
+    -H 'X-Api-Key: errada' -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
   ```
 - **Esperado:** as seis chamadas respondem `401` com corpo `{"error":"unauthorized"}` (as `GET` e o
   `POST`; para o `POST`, enviar também um corpo válido para provar que o 401 vem antes de tudo).
@@ -107,8 +175,14 @@ a ordem de validação de erros.
 > Cross-feature da aresta E07 (F4→F5). **Pressupõe F4 na `main`.** Verificável na onda 3.
 - **Comando / efeito observável:**
   ```
-  jq -c "map(select(.id==\"$E1\")) | .[0].availableSeats" <(...)   # ou: filtrar a saída de GET events
-  # comprar E1 pela API e listar de novo
+  echo -n "ANTES:  "; curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" \
+    | jq -c --arg e "$E1" 'map(select(.id==$e)) | .[0].availableSeats'
+  # comprar E1 pela API (202) e listar de novo
+  curl -s -o /dev/null -X POST "$API/api/partner/events/$E1/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x07@example.com","cardNumber":"4000000000000001"}'
+  echo -n "DEPOIS: "; curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" \
+    | jq -c --arg e "$E1" 'map(select(.id==$e)) | .[0].availableSeats'
   ```
 - **Esperado:** `availableSeats` de E1 cai exatamente 1 depois da compra pela API (a compra ocupa
   vaga já na criação `pending`).

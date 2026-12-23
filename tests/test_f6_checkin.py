@@ -11,9 +11,10 @@ Dois níveis, de propósito:
 
 Nada aqui é mock: o produto roda de verdade e o banco é o de verdade.
 
-**Onda 4 (F7).** A situação 2 (`Evento cancelado`) só é atingível de verdade quando F7
-existir — hoje não há rota de cancelamento. O cenário é montado inserindo
-`status='cancelled'` direto na tabela `eventos` pela fixture `banco`.
+**Evento cancelado.** A situação 2 (`Evento cancelado`) é montada inserindo
+`status='cancelled'` direto na tabela `eventos` pela fixture `banco`. É de propósito: o
+foco deste arquivo é a máquina de decisão do check-in, não a rota de cancelamento (F7),
+que tem os seus próprios testes em `test_f7_cancelamento.py`.
 
 **X09.** O item "o código de Meus ingressos é aceito" sobe a compra pela vitrine (F4) e
 espera o gateway confirmar (F3); como F4 e F3 já estão na `main`, ele roda sem marcador.
@@ -22,10 +23,9 @@ A parte "não cruza eventos" usa ingressos semeados direto no banco.
 **Codificação do `?checkin=`.** A mensagem viaja no redirect codificada como query
 canônica (`quote_plus`: espaço -> `+`, não-ASCII -> `%C3%A1`), o que mantém o `Location`
 uma URL válida e seguiível por `curl -L`/navegador (travado por
-`test_f6_redirect_e_url_valida`). O teste alheio de F4 `test_x09_...` em
-`test_f4_vagas_e_compra.py` afirma que o cabeçalho contém um espaço LITERAL, o que exigiria
-furar a codificação do Starlette e produzir uma URL inválida; por isso ele não passa — é um
-teste alheio incorreto.
+`test_f6_redirect_e_url_valida`). O teste de F4 `test_x09_...` em `test_f4_vagas_e_compra.py`
+decodifica o `?checkin=` com `parse_qs` e confere `"Entrada liberada"`; ele passa — a
+codificação canônica é justamente o que permite seguir o redirect.
 """
 
 from __future__ import annotations
