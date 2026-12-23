@@ -19,16 +19,16 @@
    ```
    WEB=http://localhost:8000
    API=http://localhost:8000
-   KEY=$(grep -o 'catraca-parceiro-local' README.md | head -1)   # chave de parceiro (X-Api-Key)
-   ORG_A_EMAIL=<organizador A do README>; ORG_A_SENHA=<senha A do README>
-   ORG_B_EMAIL=<organizador B do README>; ORG_B_SENHA=<senha B do README>
-   PART_EMAIL=<participante do README>;   PART_SENHA=<senha do participante do README>
+   KEY=catraca-parceiro-local                                  # chave de parceiro (X-Api-Key)
+   ORG_A_EMAIL=ana.organizadora@catraca.dev; ORG_A_SENHA=organizador123
+   ORG_B_EMAIL=bruno.organizador@catraca.dev; ORG_B_SENHA=organizador123
+   PART_EMAIL=paula.participante@catraca.dev;  PART_SENHA=participante123
    ```
 3. Sessão do organizador A num cookie jar (usada em vários itens):
    ```
-   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/sessao" \
+   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/entrar" \
      --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" \
-     -o /dev/null -w '%{http_code}\n'          # 302
+     -o /dev/null -w '%{http_code}\n'          # 303
    ```
 4. Acesso ao banco para inspeção:
    ```
@@ -44,46 +44,46 @@
 ### F1-C1 — Criar evento grava `draft` e não aparece na vitrine nem na API
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos" \
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' \
     -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select status,capacity,price_cents from events where name='Jazz no Porão';"
+  psql_catraca "select status,lotacao,preco_centavos from eventos where nome='Jazz no Porão';"
   curl -s "$WEB/" | grep -c 'Jazz no Porão'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq 'map(select(.name=="Jazz no Porão"))|length'
   ```
-- **Esperado:** POST → `302`; a linha tem `status=draft`, `capacity=2`, `price_cents=10000`; a vitrine
+- **Esperado:** POST → `303`; a linha tem `status=draft`, `lotacao=2`, `preco_centavos=10000`; a vitrine
   devolve `0` ocorrências; a API devolve `0` eventos com esse nome. (R01, R02)
 - **Evidência a arquivar:** saída dos quatro comandos (código HTTP, linha do banco, contagens).
 
 ### F1-C2 — Data de início no passado é rejeitada, na criação e na edição
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos" \
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=Passado' --data-urlencode 'inicio=2020-01-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=1' --data-urlencode 'preco=10.00' \
     -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select count(*) from events where name='Passado';"
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E1/editar" \
+  psql_catraca "select count(*) from eventos where nome='Passado';"
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2020-01-01T20:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' \
     -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select starts_at from events where id='$E1';"
+  psql_catraca "select inicio from eventos where id='$E1';"
   ```
-- **Esperado:** criação → `400` (nada gravado: contagem `0`); edição → `400` e `starts_at` de E1
+- **Esperado:** criação → `400` (nada gravado: contagem `0`); edição → `400` e `inicio` de E1
   inalterado. (R01)
 - **Evidência a arquivar:** códigos HTTP e as duas consultas.
 
 ### F1-C3 — Lotação 0 ou preço 0 é rejeitado
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos" \
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=SemVaga' --data-urlencode 'inicio=2027-02-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=0' --data-urlencode 'preco=10.00' -o /dev/null -w '%{http_code}\n'
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos" \
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos" \
     --data-urlencode 'nome=DeGraca' --data-urlencode 'inicio=2027-02-01T20:00' \
     --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=0' -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select count(*) from events where name in ('SemVaga','DeGraca');"
+  psql_catraca "select count(*) from eventos where nome in ('SemVaga','DeGraca');"
   ```
 - **Esperado:** ambos `400`; contagem `0`. (R01)
 - **Evidência a arquivar:** dois códigos HTTP e a contagem.
@@ -91,12 +91,12 @@
 ### F1-C4 — Publicar torna `published` e o evento passa a aparecer na vitrine e na API
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E1/publicar" -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select status from events where id='$E1';"
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null -w '%{http_code}\n'
+  psql_catraca "select status from eventos where id='$E1';"
   curl -s "$WEB/" | grep -c 'Jazz no Porão'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq '.[]|select(.name=="Jazz no Porão")|.id'
   ```
-- **Esperado:** `302`; `status=published`; vitrine ≥ `1`; a API devolve o id do evento. (R02)
+- **Esperado:** `303`; `status=published`; vitrine ≥ `1`; a API devolve o id do evento. (R02)
 - **Evidência a arquivar:** código HTTP, status no banco e as duas saídas.
 
 ### F1-C5 — Reduzir a lotação abaixo das vagas ocupadas é rejeitado; aumentar é aceito
@@ -104,36 +104,36 @@
   de uma compra pendente/confirmada ocupando vaga)
   ```
   # com E1 published, faça 2 compras (vitrine ou API) para ocupar 2 vagas
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E1/editar" \
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select capacity from events where id='$E1';"       # continua 2
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E1/editar" \
+  psql_catraca "select lotacao from eventos where id='$E1';"       # continua 2
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
     --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=3' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select capacity from events where id='$E1';"       # 3
+  psql_catraca "select lotacao from eventos where id='$E1';"       # 3
   ```
-- **Esperado:** reduzir para 1 → `400` e `capacity` segue `2`; aumentar para 3 → `302` e `capacity` vira
+- **Esperado:** reduzir para 1 → `400` e `lotacao` segue `2`; aumentar para 3 → `303` e `lotacao` vira
   `3`. (R03)
-- **Evidência a arquivar:** códigos HTTP e as consultas de `capacity`.
+- **Evidência a arquivar:** códigos HTTP e as consultas de `lotacao`.
 
 ### F1-C6 — Mudar o preço não altera compras anteriores; novas compras usam o preço novo
 - **Comando / efeito observável:** (verificável a partir da **onda 2**, depende de F4 gravar
-  `price_cents` por compra)
+  `preco_centavos` por compra)
   ```
-  psql_catraca "select price_cents from tickets where event_id='$E1' order by created_at;"   # 10000 nas antigas
+  psql_catraca "select preco_centavos from ingressos where evento_id='$E1' order by criado_em;"   # 10000 nas antigas
   # edite E1 para preco=150.00  e faça uma nova compra; então:
-  psql_catraca "select price_cents from tickets where event_id='$E1' order by created_at;"   # última = 15000
+  psql_catraca "select preco_centavos from ingressos where evento_id='$E1' order by criado_em;"   # última = 15000
   ```
 - **Esperado:** ingressos comprados antes da mudança seguem `10000`; o comprado depois grava `15000`.
   (R03)
-- **Evidência a arquivar:** as duas listagens de `price_cents`.
+- **Evidência a arquivar:** as duas listagens de `preco_centavos`.
 
 ### F1-C7 — Cada evento tem URL própria de gestão, que hospeda todas as ações
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/eventos/$E1/gestao" -o /dev/null -w '%{http_code}\n'
-  curl -s -b /tmp/orgA.txt "$WEB/eventos/$E1/gestao" | grep -Ei 'editar|publicar|cancelar|check-?in|painel'
+  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'
+  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -Ei 'editar|publicar|cancelar|check-?in|painel'
   ```
 - **Esperado:** `200`; o HTML contém os blocos de edição/publicação/cancelamento/check-in/painel — é a
   **mesma** página de gestão do evento. (R04)
@@ -142,11 +142,11 @@
 ### X01 — E01 F2→F1 (sessão do organizador na página de gestão)
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/eventos/$E1/gestao" | grep -c 'name="nome"'      # logado: ≥1 (form)
-  curl -s "$WEB/eventos/$E1/gestao" -o /dev/null -w '%{http_code}\n'              # deslogado
-  curl -s "$WEB/eventos/$E1/gestao" | grep -c 'Jazz no Porão'                    # deslogado: 0
+  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'      # logado: ≥1 (form)
+  curl -s "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'             # deslogado
+  curl -s "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'                    # deslogado: 0
   ```
-- **Esperado:** logado → o formulário de edição aparece; deslogado → resposta `302` (redireciona ao
+- **Esperado:** logado → o formulário de edição aparece; deslogado → resposta `303` (redireciona ao
   login) ou `401`/`403`, e o nome do evento **não** aparece no corpo (`0`). Depende de F2 na `main`
   (sessão + `exigir_organizador`). (R13, R04)
 - **Evidência a arquivar:** as três saídas.
@@ -157,12 +157,12 @@
   curl -s "$WEB/" | grep -c 'Jazz no Porão'                                       # ≥1 (publicado)
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq '.[]|select(.id=="'$E1'")|{priceCents,availableSeats}'
   # primeira compra de E1 (vitrine logado como participante OU API), então:
-  psql_catraca "select price_cents from tickets where event_id='$E1' order by created_at limit 1;"
+  psql_catraca "select preco_centavos from ingressos where evento_id='$E1' order by criado_em limit 1;"
   ```
 - **Esperado:** o evento publicado aparece na vitrine/API com `priceCents` e `availableSeats` iguais ao
-  cadastro (R02/R05); a primeira compra grava exatamente `price_cents` do evento. Depende de F4 (onda 2).
+  cadastro (R02/R05); a primeira compra grava exatamente o `preco_centavos` do evento. Depende de F4 (onda 2).
   (R02, R03, R06)
-- **Evidência a arquivar:** saída do `jq` e o `price_cents` da primeira compra.
+- **Evidência a arquivar:** saída do `jq` e o `preco_centavos` da primeira compra.
 
 ### X06 — E06 F1→F5 (rascunho fora da API; publicado aparece com `availableSeats`)
 - **Comando / efeito observável:** (verificável a partir da **onda 3**, depois do merge de F5)
@@ -180,9 +180,9 @@
 - **Comando / efeito observável:** (verificável a partir da **onda 3** para o check-in; a variante de
   evento cancelado depende de F7, onda 4)
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/eventos/$E1/gestao" | grep -Eio 'codigo|check-?in'
+  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -Eio 'codigo|check-?in'
   # em evento cancelado (após F7):
-  curl -s -b /tmp/orgA.txt "$WEB/eventos/$EC/gestao" | grep -c 'Evento cancelado'
+  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$EC" | grep -c 'Evento cancelado'
   ```
 - **Esperado:** a página de gestão contém o formulário de check-in (campo de código); em evento
   cancelado aparece `Evento cancelado` no lugar do campo (ou o campo fica e vale a lista de R10).
@@ -192,21 +192,21 @@
 ### X11 — E11 F1→F7 (só evento publicado pode ser cancelado)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$DRAFT/publicar" -o /dev/null   # garanta que $DRAFT é draft
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$DRAFT/cancelar" -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select status from events where id='$DRAFT';"                       # continua draft
-  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'  # published: 302
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT/publicar" -o /dev/null   # garanta que $DRAFT é draft
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT/cancelar" -o /dev/null -w '%{http_code}\n'
+  psql_catraca "select status from eventos where id='$DRAFT';"                       # continua draft
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'  # published: 303
   ```
-- **Esperado:** cancelar um `draft` → `400`/`409` e status segue `draft`; cancelar um `published` → `302`
+- **Esperado:** cancelar um `draft` → `400` e status segue `draft`; cancelar um `published` → `303`
   e `status=cancelled`. Depende de F7 (onda 4). (R02, R11)
 - **Evidência a arquivar:** códigos HTTP e o status no banco.
 
 ### X15 — E15 F1→F8 (o painel aparece na mesma página de gestão)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F8)
   ```
-  curl -s -b /tmp/orgA.txt "$WEB/eventos/$E1/gestao" | grep -Ei 'confirmados|pendentes|receita|estornados'
+  curl -s -b /tmp/orgA.txt "$WEB/organizador/eventos/$E1" | grep -Ei 'confirmados|pendentes|receita|estornados'
   ```
-- **Esperado:** a mesma página de `GET /eventos/{id}/gestao` traz o bloco do painel, para o organizador
+- **Esperado:** a mesma página de `GET /organizador/eventos/{id}` traz o bloco do painel, para o organizador
   dono. Depende de F8 (onda 4). (R04, R12)
 - **Evidência a arquivar:** trecho de HTML da página.
 

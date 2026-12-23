@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 
 import httpx
 import pytest
@@ -62,17 +62,35 @@ def api_sem_chave() -> Iterator[httpx.Client]:
 
 
 @pytest.fixture()
-def banco() -> Iterator[Callable[..., list[dict[str, Any]]]]:
-    """Uma consulta direta ao banco, para conferir o que o HTTP não mostra."""
+def banco() -> Iterator[Any]:
+    """Acesso direto ao banco: `banco(sql, params)` consulta, `banco.executar` escreve.
+
+    Existe para conferir o que o HTTP não mostra (contagem real de linhas, transição de
+    status) e para montar o cenário de um teste que exercita uma função isolada. Quando
+    dá para chegar pelo produto, vá pelo produto: é o caminho que o avaliador percorre.
+    """
     import psycopg
     from psycopg.rows import dict_row
 
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row, autocommit=True) as conexao:
+    conexao = psycopg.connect(DATABASE_URL, row_factory=dict_row, autocommit=True)
 
-        def consultar(sql: str, parametros: tuple = ()) -> list[dict[str, Any]]:
+    class Acesso:
+        def __call__(self, sql: str, parametros: tuple = ()) -> list[dict[str, Any]]:
             return conexao.execute(sql, parametros).fetchall()
 
-        yield consultar
+        def executar(self, sql: str, parametros: tuple = ()) -> None:
+            conexao.execute(sql, parametros)
+
+        def um(self, sql: str, parametros: tuple = ()) -> dict[str, Any]:
+            linhas = self(sql, parametros)
+            assert linhas, f"nenhuma linha para: {sql}"
+            return linhas[0]
+
+    acesso = Acesso()
+    try:
+        yield acesso
+    finally:
+        conexao.close()
 
 
 @pytest.fixture()

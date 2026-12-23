@@ -20,8 +20,8 @@ blindagem de R11 mora.
    publicado se cancela. A checagem vem antes de qualquer escrita.
 
 3. **Transição em massa por `UPDATE` condicional por status:**
-   `UPDATE tickets SET status='refunded' WHERE event_id=:e AND status='confirmed'`;
-   `UPDATE tickets SET status='cancelled' WHERE event_id=:e AND status='pending'`. Por que: cada status
+   `UPDATE ingressos SET status='refunded' WHERE evento_id=:e AND status='confirmed'`;
+   `UPDATE ingressos SET status='cancelled' WHERE evento_id=:e AND status='pending'`. Por que: cada status
    tem seu destino; os `declined` (e `cancelled`/`refunded` preexistentes) **não** entram em nenhum —
    R11/X12.
 
@@ -44,7 +44,7 @@ blindagem de R11 mora.
 8. **Disponibilidade zero de graça:** `vagas_disponiveis` (F4) já devolve 0 quando o evento está
    `cancelled`; cancelar não precisa mexer em vagas. Por que: R05.
 
-9. **Escopo por dono:** `organizador_id` é conferido contra `events.organizer_id`; diferente → recusa
+9. **Escopo por dono:** `organizador_id` é conferido contra `eventos.organizador_id`; diferente → recusa
    (sem vazar dados de A). Por que: R13/E14.
 
 10. **Assinatura única de escrita:** qualquer canal (a página de gestão) chama só `cancelar_evento`;
@@ -72,13 +72,13 @@ blindagem de R11 mora.
 
 ## Modelo de dados
 
-- `events`: escreve `status = 'cancelled'`; lê `organizer_id`, `status`.
-- `tickets`: escreve `status` (`confirmado→refunded`, `pending→cancelled`); lê `event_id`, `status`.
+- `eventos`: escreve `status = 'cancelled'`; lê `organizador_id`, `status`.
+- `ingressos`: escreve `status` (`confirmado→refunded`, `pending→cancelled`); lê `evento_id`, `status`.
 
 Índices que importam:
 
-- `tickets(event_id)` — os `UPDATE` em massa filtram por `event_id` e `status`.
-- `events(status)` — a vitrine e a listagem da API filtram por `status`; cancelar já as remove.
+- `ingressos(evento_id)` — os `UPDATE` em massa filtram por `evento_id` e `status`.
+- `eventos(status)` — a vitrine e a listagem da API filtram por `status`; cancelar já as remove.
 
 ## Riscos e armadilhas
 

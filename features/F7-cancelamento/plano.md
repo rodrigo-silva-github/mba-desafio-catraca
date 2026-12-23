@@ -10,7 +10,7 @@
   cancelado).
 - **Ambiente:** `./scripts/up.sh`; organizador A e B da seed; um evento publicado **E3** com pelo menos
   um ingresso `confirmed` e um `pending`.
-- **Modelo:** `events.status` aceita `cancelled`; `tickets.status` aceita `refunded`/`cancelled`.
+- **Modelo:** `eventos.status` aceita `cancelled`; `ingressos.status` aceita `refunded`/`cancelled`.
 
 ## Etapas
 
@@ -18,33 +18,33 @@
    - O que fazer: carregar o evento; exigir `status == 'published'`; conferir o dono; travar a linha do
      evento (`SELECT … FOR UPDATE`); `UPDATE` confirmed→refunded e pending→cancelled; setar o evento
      para `cancelled`; devolver o evento.
-   - Arquivos tocados: `app/cancelamento/servico.py`.
+   - Arquivos tocados: `app/catraca/features/cancelamento/servico.py`.
    - Comando que comprova (banco):
      ```
-     pytest tests/test_cancelamento.py -q -k transicao
-     docker compose exec db psql -c \
-       "select status, count(*) from tickets where event_id='<E3>' group by status;"
+     docker compose --profile testes run --rm testes pytest -q /testes/test_f7_cancelamento.py
+     docker compose exec -T db psql -U catraca -d catraca -c \
+       "select status, count(*) from ingressos where evento_id='<E3>' group by status;"
      ```
 
 2. **Expor o cancelamento na página de gestão com escopo de dono.**
-   - O que fazer: rota `POST /eventos/{id}/cancelar` protegida por `exigir_organizador` +
+   - O que fazer: rota `POST /organizador/eventos/{id}/cancelar` protegida por `exigir_organizador` +
      `exigir_evento_do_organizador`; botão visível só em evento `published`; após cancelar,
      re-renderizar sem ações de edição.
-   - Arquivos tocados: `app/cancelamento/rotas.py`, `app/templates/gestao.html`.
+   - Arquivos tocados: `app/catraca/features/cancelamento/rotas.py`, `app/catraca/templates/organizador/_cancelamento.html`.
    - Comando que comprova:
      ```
-     curl -s -b cookA -X POST "$WEB/eventos/$E3/cancelar" -w '\n%{http_code}\n'
-     curl -s -b cookB -X POST "$WEB/eventos/$E3/cancelar" -w '\n%{http_code}\n'   # recusa
+     curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
+     curl -s -b cookB -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'   # recusa
      ```
 
 3. **Garantir a irreversibilidade.**
    - O que fazer: confirmar que as rotas de edição/publicação (F1) recusam evento `cancelled`; o botão
      de editar some na página.
-   - Arquivos tocados: `app/cancelamento/servico.py` (interação), `app/templates/gestao.html`.
+   - Arquivos tocados: `app/catraca/features/cancelamento/servico.py` (interação), `app/catraca/templates/organizador/_cancelamento.html`.
    - Comando que comprova:
      ```
-     curl -s -b cookA -X POST "$WEB/eventos/$E3/editar" -d 'name=novo' -w '\n%{http_code}\n'  # recusa
-     curl -s -b cookA -X POST "$WEB/eventos/$E3/publicar" -w '\n%{http_code}\n'               # recusa
+     curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'  # recusa
+     curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'               # recusa
      ```
 
 4. **Verificar a blindagem da resposta tardia (E13) com F3.**
@@ -57,12 +57,12 @@
      ```
 
 5. **Escrever os testes e rodar o gate.**
-   - O que fazer: `tests/test_cancelamento.py` cobrindo só `published`, transição exata (declined
+   - O que fazer: `tests/test_f7_cancelamento.py` cobrindo só `published`, transição exata (declined
      intocado), escopo de dono, irreversibilidade e disponibilidade zero.
-   - Arquivos tocados: `tests/test_cancelamento.py`.
+   - Arquivos tocados: `tests/test_f7_cancelamento.py`.
    - Comando que comprova:
      ```
-     pytest tests/test_cancelamento.py -q && ./scripts/gates.sh
+     docker compose --profile testes run --rm testes pytest -q /testes/test_f7_cancelamento.py && ./scripts/gates.sh
      ```
 
 ## Definition of Done desta feature
@@ -74,7 +74,8 @@
 - [ ] Cancelamento irreversível: editar e republicar são recusados.
 - [ ] Só o organizador dono cancela; B recebe recusa e o evento de A segue publicado (X14).
 - [ ] `vagas_disponiveis` = 0 (R05) e o painel mostra Estornados = confirmados de antes (X17, com F8).
-- [ ] `pytest tests/test_cancelamento.py` e `./scripts/gates.sh` passam na branch.
+- [ ] `docker compose --profile testes run --rm testes pytest -q /testes/test_f7_cancelamento.py` e
+      `./scripts/gates.sh` passam na branch.
 - [ ] Contrato (`contrato.md`) executado item a item, com evidência arquivada.
 
 ## Riscos de integração

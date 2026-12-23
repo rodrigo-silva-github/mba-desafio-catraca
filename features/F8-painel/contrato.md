@@ -3,7 +3,7 @@
 **Onda:** 4
 **Provê:** as seis contas do painel com as definições de R12 (Confirmados, Pendentes, Check-ins,
 Vagas disponíveis, Receita pelo preço vigente por compra, Estornados).
-**Consome:** F1 (página de gestão, R04), F4 (ingressos e `price_cents` de compra), F6 (check-ins),
+**Consome:** F1 (página de gestão, R04), F4 (ingressos e `preco_centavos` de compra), F6 (check-ins),
 F7 (transições de cancelamento) e F2 (escopo do organizador).
 **Relações cobertas:** E15 (F1→F8, X15), E16 (F4→F8, X16), E17 (F7→F8, X17 — também registrado no
 contrato de F7), E18 (F2→F8, X18).
@@ -12,7 +12,7 @@ contrato de F7), E18 (F2→F8, X18).
 
 - Subida: `./scripts/up.sh`. Derrubar: `./scripts/down.sh`. Gates: `./scripts/gates.sh`.
 - Endereços: `$WEB=http://localhost:8000`; `$API=http://localhost:8000`; página de gestão em
-  `$WEB/eventos/{id}` (R04), onde vive o painel.
+  `$WEB/organizador/eventos/{id}` (R04), onde vive o painel.
 - Contas da seed: organizador A, organizador B e participante. Chave da API em `$KEY`. Sessões em
   `cookA`/`cookB`.
 - Estados de partida: **(a)** evento **E1** (do Fluxo, passo 9) com três compras confirmadas de
@@ -25,11 +25,11 @@ contrato de F7), E18 (F2→F8, X18).
 - **Comando / efeito observável:** em E1, fazer check-in de um dos confirmados (ver F6) e abrir o
   painel.
   ```
-  curl -s -b cookA -X POST "$WEB/eventos/$E1/checkin" -d 'codigo=C1'
-  curl -s -b cookA "$WEB/eventos/$E1"            # ler o bloco do painel
-  docker compose exec db psql -c \
-    "select status, count(*) filter (where checked_in_at is not null) as com_checkin, count(*) \
-     from tickets where event_id='<E1>' group by status;"
+  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E1/check-in" -d 'codigo=C1'
+  curl -s -b cookA "$WEB/organizador/eventos/$E1"            # ler o bloco do painel
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select status, count(*) filter (where check_in_em is not null) as com_checkin, count(*) \
+     from ingressos where evento_id='<E1>' group by status;"
   ```
 - **Esperado:** após 1 check-in, **Confirmados continua igual** ao total `confirmed` (inclui o usado) e
   **Check-ins = 1**.
@@ -39,9 +39,9 @@ contrato de F7), E18 (F2→F8, X18).
 - **Comando / efeito observável:** no evento com três confirmados de R$ 100, R$ 100 e R$ 150 (o preço
   foi alterado entre as compras), abrir o painel.
   ```
-  curl -s -b cookA "$WEB/eventos/$E1" | grep -o 'Receita[^0-9]*R\$ [0-9.,]*'
-  docker compose exec db psql -c \
-    "select sum(price_cents) from tickets where event_id='<E1>' and status='confirmed';"
+  curl -s -b cookA "$WEB/organizador/eventos/$E1" | grep -o 'Receita[^0-9]*R\$ [0-9.,]*'
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select sum(preco_centavos) from ingressos where evento_id='<E1>' and status='confirmed';"
   ```
 - **Esperado:** painel mostra **Receita R$ 350,00**; a soma no banco é `35000` centavos (não o preço
   atual do evento multiplicado pelo número de compras).
@@ -50,9 +50,9 @@ contrato de F7), E18 (F2→F8, X18).
 ### F8-C3 — Estornados conta `refunded` e não entra em Confirmados nem Receita
 - **Comando / efeito observável:** em E3 (cancelado), abrir o painel; comparar com as contagens.
   ```
-  curl -s -b cookA "$WEB/eventos/$E3"
-  docker compose exec db psql -c \
-    "select status, count(*) from tickets where event_id='<E3>' group by status;"
+  curl -s -b cookA "$WEB/organizador/eventos/$E3"
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select status, count(*) from ingressos where evento_id='<E3>' group by status;"
   ```
 - **Esperado:** **Estornados** igual ao número de `refunded`; **Confirmados 0** e **Receita R$ 0,00**
   (os estornados não entram em nenhum dos dois).
@@ -61,9 +61,9 @@ contrato de F7), E18 (F2→F8, X18).
 ### F8-C4 — Vagas disponíveis é o número de R05, zero em cancelado
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookA "$WEB/eventos/$E1" | grep -o 'Vagas disponíveis[^0-9]*[0-9]*'
+  curl -s -b cookA "$WEB/organizador/eventos/$E1" | grep -o 'Vagas disponíveis[^0-9]*[0-9]*'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E1\")) | .[0].availableSeats"
-  curl -s -b cookA "$WEB/eventos/$E3" | grep -o 'Vagas disponíveis[^0-9]*[0-9]*'   # 0
+  curl -s -b cookA "$WEB/organizador/eventos/$E3" | grep -o 'Vagas disponíveis[^0-9]*[0-9]*'   # 0
   ```
 - **Esperado:** em E1, o painel de Vagas disponíveis **iguala** o `availableSeats` da API; em E3
   (cancelado) é **0**.
@@ -74,8 +74,8 @@ contrato de F7), E18 (F2→F8, X18).
   painel de cada evento e conferir os seis números contra o banco.
   ```
   for e in $E1 $E3 $E4; do
-    curl -s -b cookA "$WEB/eventos/$e"; \
-    docker compose exec db psql -c "select status,count(*) from tickets where event_id='$e' group by status;"
+    curl -s -b cookA "$WEB/organizador/eventos/$e"; \
+    docker compose exec -T db psql -U catraca -d catraca -c "select status,count(*) from ingressos where evento_id='$e' group by status;"
   done
   ```
 - **Esperado:** por evento, os seis números do painel conferem com as contagens reais (E1 passo 10:
@@ -87,7 +87,7 @@ contrato de F7), E18 (F2→F8, X18).
 > Cross-feature da aresta E15 (F1→F8). **Pressupõe F1 na `main`.** Verificável na onda 4.
 - **Comando / efeito observável:** abrir a URL própria de gestão de E1 logado como A.
   ```
-  curl -s -b cookA "$WEB/eventos/$E1" | grep -c 'Confirmados'
+  curl -s -b cookA "$WEB/organizador/eventos/$E1" | grep -c 'Confirmados'
   ```
 - **Esperado:** o painel (os seis rótulos) aparece na **mesma** página da edição/check-in (R04), para o
   organizador dono.
@@ -103,7 +103,7 @@ contrato de F7), E18 (F2→F8, X18).
 > Cross-feature da aresta E17 (F7→F8). **Verificação plena aqui.** Verificável na onda 4 (com F7).
 - **Comando / efeito observável:** em E3 (cancelado), abrir o painel e conferir.
   ```
-  curl -s -b cookA "$WEB/eventos/$E3"
+  curl -s -b cookA "$WEB/organizador/eventos/$E3"
   ```
 - **Esperado:** **Estornados** igual ao número de confirmados que E3 tinha antes de cancelar;
   **Vagas disponíveis 0**; Confirmados 0 e Receita R$ 0,00.
@@ -113,8 +113,8 @@ contrato de F7), E18 (F2→F8, X18).
 > Cross-feature da aresta E18 (F2→F8). **Pressupõe F2 na `main`.** Verificável na onda 4.
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookB "$WEB/eventos/$E1" | grep -c 'Confirmados'          # 0
-  curl -s -b cookB "$WEB/eventos/$E1" | grep -c '<nome de E1>'         # 0
+  curl -s -b cookB "$WEB/organizador/eventos/$E1" | grep -c 'Confirmados'          # 0
+  curl -s -b cookB "$WEB/organizador/eventos/$E1" | grep -c '<nome de E1>'         # 0
   ```
 - **Esperado:** nem pela lista da área de organizador nem pela URL direta B vê números (ou nome) do
   evento de A.

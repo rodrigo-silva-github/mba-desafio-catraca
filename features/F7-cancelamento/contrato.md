@@ -13,7 +13,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 
 - Subida: `./scripts/up.sh`. Derrubar: `./scripts/down.sh`. Gates: `./scripts/gates.sh`.
 - Endereços: `$WEB=http://localhost:8000`; `$API=http://localhost:8000`; página de gestão em
-  `$WEB/eventos/{id}` (R04).
+  `$WEB/organizador/eventos/{id}` (R04).
 - Contas da seed: organizador A, organizador B (e participante). Chave da API em `$KEY`. Sessões em
   `cookA`/`cookB`.
 - Estado de partida (segue o Fluxo do avaliador, passo 12): evento **E3** publicado (lotação 5,
@@ -25,7 +25,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 ### F7-C1 — Cancelar tira da vitrine e da API; compra posterior dá `404 event_not_available`
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookA -X POST "$WEB/eventos/$E3/cancelar" -w '\n%{http_code}\n'
+  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E3\"))"   # []
   curl -s "$WEB/" | grep -c '<E3 na vitrine>'                                                  # 0
   curl -s -w '\n%{http_code}\n' -X POST "$API/api/partner/events/$E3/purchases" \
@@ -42,8 +42,8 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
   ```
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T6" | jq -r '.status'   # refunded
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T5" | jq -r '.status'   # cancelled
-  docker compose exec db psql -c \
-    "select status, count(*) from tickets where event_id='<E3>' group by status;"
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select status, count(*) from ingressos where evento_id='<E3>' group by status;"
   ```
 - **Esperado:** T6 (`confirmed`) vira `refunded` e T5 (`pending`) vira `cancelled` em **até 10 s**
   após o cancelamento.
@@ -52,9 +52,9 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 ### F7-C3 — Irreversível: não edita nem republica
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookA -X POST "$WEB/eventos/$E3/editar" -d 'name=novo' -w '\n%{http_code}\n'   # recusa
-  curl -s -b cookA -X POST "$WEB/eventos/$E3/publicar" -w '\n%{http_code}\n'                # recusa
-  docker compose exec db psql -c "select status from events where id='<E3>';"               # cancelled
+  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'   # recusa
+  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'                # recusa
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E3>';"               # cancelled
   ```
 - **Esperado:** edição e publicação recusadas; o evento permanece `cancelled`; o botão de editar não
   aparece na página.
@@ -63,8 +63,8 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 ### F7-C4 — Só o organizador dono cancela
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookB -X POST "$WEB/eventos/$E4/cancelar" -w '\n%{http_code}\n'   # E4 é de A → recusa
-  docker compose exec db psql -c "select status from events where id='<E4>';"  # published
+  curl -s -b cookB -X POST "$WEB/organizador/eventos/$E4/cancelar" -w '\n%{http_code}\n'   # E4 é de A → recusa
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E4>';"  # published
   ```
 - **Esperado:** B recebe recusa; o evento de A permanece `published` e nenhum dado de A vaza.
 - **Evidência a arquivar:** a recusa e o `status` inalterado.
@@ -73,8 +73,8 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 > Cross-feature da aresta E11 (F1→F7). **Pressupõe F1 na `main`.** Verificável na onda 4.
 - **Comando / efeito observável:** com um evento **E_DRAFT** (rascunho), tentar cancelar.
   ```
-  curl -s -b cookA -X POST "$WEB/eventos/$E_DRAFT/cancelar" -w '\n%{http_code}\n'   # recusa
-  docker compose exec db psql -c "select status from events where id='<E_DRAFT>';"  # draft
+  curl -s -b cookA -X POST "$WEB/organizador/eventos/$E_DRAFT/cancelar" -w '\n%{http_code}\n'   # recusa
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E_DRAFT>';"  # draft
   ```
 - **Esperado:** cancelar rascunho é recusado; o evento continua `draft` e nem aparece na vitrine/API.
 - **Evidência a arquivar:** a recusa e o `status`.
@@ -84,8 +84,8 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 - **Comando / efeito observável:** no evento cancelado, listar os ingressos por status; incluir o caso
   de um ingresso `declined` (cartão `…0002`, recusa rápida) **antes** de cancelar.
   ```
-  docker compose exec db psql -c \
-    "select status, count(*) from tickets where event_id='<E3>' group by status order by status;"
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select status, count(*) from ingressos where evento_id='<E3>' group by status order by status;"
   ```
 - **Esperado:** os `confirmed` de E3 viraram `refunded`; os `pending` viraram `cancelled`; os `declined`
   permanecem `declined` (não mudam). Nenhum ingresso de outro evento é afetado.
@@ -107,7 +107,7 @@ E17 (F7→F8, X17 — registrado também no contrato de F8).
 > Cross-feature da aresta E14 (F2→F7). **Pressupõe F2 na `main`.** Verificável na onda 4.
 - **Comando / efeito observável:**
   ```
-  curl -s -b cookB -X POST "$WEB/eventos/$E1/cancelar" -w '\n%{http_code}\n'   # recusa
+  curl -s -b cookB -X POST "$WEB/organizador/eventos/$E1/cancelar" -w '\n%{http_code}\n'   # recusa
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E1\")) | length"  # 1
   ```
 - **Esperado:** B recebe recusa; E1 (de A) continua publicado e presente na API.

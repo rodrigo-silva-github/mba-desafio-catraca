@@ -3,8 +3,8 @@
 ## Escopo desta spec
 
 Esta spec decide como as três rotas de contrato fixo da API de parceiros
-(`GET /api/partner/events`, `POST /api/partner/events/{eventId}/purchases`,
-`GET /api/partner/tickets/{ticketId}`) são servidas pelo **mesmo processo web** do produto, sob o
+(`GET /api/partner/events`, `POST /api/partner/events/{evento_id}/purchases`,
+`GET /api/partner/tickets/{ticket_id}`) são servidas pelo **mesmo processo web** do produto, sob o
 prefixo `/api/partner`; como a autenticação por `X-Api-Key` é aplicada; como a compra pela API reusa
 o inventário transacional da F4 sem duplicar a regra de vagas; e qual é a **ordem de validação dos
 erros**. Não decide o que a feature faz (isso é o PRD): decide os nomes de campo JSON, os status
@@ -16,7 +16,7 @@ HTTP, o envelope de erro e o ponto exato em que cada validação roda.
    no mesmo host; separar exigiria um segundo serviço sem nenhuma regra que o justifique.
    Alternativa descartada: um serviço/container só para a API.
 
-2. **Autenticação por dependência `Depends(depender_chave_parceiro)` em cada rota.** A dependência lê
+2. **Autenticação por dependência `Depends(exigir_chave)` em cada rota.** A dependência lê
    `X-Api-Key` e compara com a chave do ambiente; ausente ou diferente → levanta 401 com
    `{"error":"unauthorized"}`. Por que: como dependência, ela roda **antes** do corpo e antes de
    qualquer acesso ao banco, o que dá a ordem `401` primeiro de graça. Alternativa descartada:
@@ -33,7 +33,7 @@ HTTP, o envelope de erro e o ponto exato em que cada validação roda.
    `422`, não `404`. Alternativa descartada: checar evento antes do corpo.
 
 5. **A criação de ingresso é sempre `compra.inventario.abrir_compra` (F4).** A API nunca insere em
-   `tickets` por conta própria. Por que: a garantia de R07 (`SELECT … FOR UPDATE` na linha do evento,
+   `ingressos` por conta própria. Por que: a garantia de R07 (`SELECT … FOR UPDATE` na linha do evento,
    PRD §10) vive em `abrir_compra`; duplicar a inserção reabriria a corrida. Alternativa descartada:
    rota de compra própria com INSERT direto.
 
@@ -46,11 +46,11 @@ HTTP, o envelope de erro e o ponto exato em que cada validação roda.
    interno e casa com o contrato fixo.
 
 8. **Corpo inválido cobre três casos, todos `422 invalid_request`:** campo faltando, e-mail mal
-   formado (validação Pydantic `EmailStr` ou regex) e cartão sem 16 dígitos. Por que: o brief lista
+   formado (a mesma regra de `contas.servico.email_valido`) e cartão sem 16 dígitos. Por que: o brief lista
    exatamente estes três como `invalid_request`.
 
 9. **A compra pela API não cria nem vincula conta de participante.** `buyerEmail` é gravado no
-   ingresso como dado da compra, mas o ingresso não tem `user_id`. Por que: o brief diz que compras
+   ingresso como dado da compra, mas o ingresso não tem `comprador_usuario_id`. Por que: o brief diz que compras
    pela API "não ficam vinculadas a contas de participante". Alternativa descartada: criar um
    participante a partir do e-mail.
 
@@ -73,37 +73,39 @@ fixo. O que F5 **consome** está congelado e é reusado exatamente como abaixo.
 - `GET /api/partner/events` — header `X-Api-Key` obrigatório. Retorna `200` com um **array** de
   objetos `{id, name, startsAt, priceCents, availableSeats}`. Só eventos `published` e não
   `cancelled`. `availableSeats` = `vagas_disponiveis`. Sem chave/inválida → `401`.
-- `POST /api/partner/events/{eventId}/purchases` — corpo JSON
+- `POST /api/partner/events/{evento_id}/purchases` — corpo JSON
   `{"buyerEmail": str, "cardNumber": str}`. `200`→`202` `{ticketId, code, status:"pending"}`.
   422 `invalid_request` / 404 `event_not_available` / 409 `sold_out` / 401 `unauthorized`, nesta ordem.
-- `GET /api/partner/tickets/{ticketId}` — `200` `{ticketId, code, eventId, status, checkedIn}`;
+- `GET /api/partner/tickets/{ticket_id}` — `200` `{ticketId, code, eventId, status, checkedIn}`;
   inexistente → `404 ticket_not_found`; sem chave → `401 unauthorized`.
 
 ### Consome (assinaturas congeladas da seção 9)
 
 - `eventos.servico.listar_eventos_publicos` — provê a lista de eventos `published` e não cancelados,
-  com `id`, `name`, `starts_at`, `price_cents` e a lotação. A API filtra/normaliza para o JSON.
+  com `id`, `nome`, `inicio`, `preco_centavos` e `lotacao`. A API filtra/normaliza para o JSON.
 - `eventos.servico.carregar_evento(conn, evento_id) -> Evento | None` — resolve o evento do path;
   `None` quando não existe.
 - `compra.inventario.vagas_disponiveis(conn, evento) -> int` — número de vagas de R05; zero se o
   evento está cancelado.
-- `compra.inventario.abrir_compra(conn, evento, price_cents, buyer_email=None) -> Ingresso` — cria o
-  ingresso `pending` já ocupando vaga, sob `SELECT … FOR UPDATE`. Levanta o erro de esgotado que a
-  rota traduz para `409 sold_out`.
+- `compra.inventario.abrir_compra(conn, *, evento_id, canal, comprador_email=None, comprador_usuario_id=None, final_cartao=None) -> ResultadoDaCompra` — cria o
+  ingresso `pending` já ocupando vaga, sob `SELECT … FOR UPDATE`. Quando não há vaga, o campo `erro`
+  é `ERRO_ESGOTADO` (`sold_out`), que a rota traduz para `409 sold_out`.
+- `contas.servico.email_valido(email) -> bool` — a regra de e-mail bem formado, a mesma usada por
+  `buyerEmail` (F2).
 
 ## Modelo de dados
 
 Tabelas tocadas (somente leitura/pela F4 na escrita):
 
-- `events`: lê `id`, `status`, `name`, `starts_at`, `capacity` (lotação), `price_cents`.
-- `tickets`: lê `id`, `event_id`, `code`, `status`, `checked_in_at`, `price_cents`,
-  `buyer_email`; a escrita é feita por `abrir_compra` (F4).
+- `eventos`: lê `id`, `status`, `nome`, `inicio`, `lotacao`, `preco_centavos`.
+- `ingressos`: lê `id`, `evento_id`, `codigo`, `status`, `check_in_em`, `preco_centavos`,
+  `comprador_email`; a escrita é feita por `abrir_compra` (F4).
 
 Índices que importam:
 
-- `events(status)` — a listagem filtra por `status = 'published'`.
-- `tickets(code)` **único** — a unicidade de R09 é do banco (retry em colisão de código).
-- `tickets(event_id)` — usado por `vagas_disponiveis`.
+- `eventos(status)` — a listagem filtra por `status = 'published'`.
+- `ingressos.codigo` **único** — a unicidade de R09 é do banco (retry em colisão de código).
+- `ingressos(evento_id)` — usado por `vagas_disponiveis`.
 
 ## Riscos e armadilhas
 
@@ -113,7 +115,7 @@ Tabelas tocadas (somente leitura/pela F4 na escrita):
 - **`availableSeats` contando `declined`/`cancelled`/`refunded`:** só `pending`+`confirmed` ocupam.
 - **Inserir ingresso fora de `abrir_compra`:** reintroduz a corrida que F4-C4 mede.
 - **Devolver `201` na compra:** o contrato fixo é `202`.
-- **Serializar `starts_at` sem offset** ou como número — o avaliador espera string ISO com offset.
+- **Serializar `inicio` sem offset** ou como número — o avaliador espera string ISO com offset.
 - **Vazar o estado do evento** no 404 (diferenciar rascunho de inexistente) quebra o contrato.
 
 ## Regras do brief cobertas

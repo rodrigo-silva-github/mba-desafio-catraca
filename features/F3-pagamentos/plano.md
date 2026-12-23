@@ -2,12 +2,13 @@
 
 ## Pré-requisitos
 
-- **Alicerce na `main`:** dataclass `Ingresso`, conexão `dominio.banco.conexao()`. A coluna
-  `tickets.charge_ref` e a coluna `tickets.card_last4` existem (criadas no alicerce/F4).
+- **Alicerce na `main`:** dataclass `Ingresso`, conexão `catraca.db.conexao()`. As colunas
+  `ingressos.referencia_pagamento` e `ingressos.final_cartao` existem (criadas no alicerce/F4).
 - **Compose/serviço `gateway`:** o `compose.yaml` já define o serviço `gateway` (porta 8099, variável
   `GATEWAY_SPEED`) e o produto recebe `GATEWAY_URL` e `URL_PUBLICA`.
-- **F4 (onda 2, posterior):** `abrir_compra` preenche `card_last4` e chama `solicitar_cobranca`; sem F4
-  não há ingresso pendente para resolver — F3 provê o caminho, F4 o dispara.
+- **F4 (onda 2, posterior):** `abrir_compra` preenche `final_cartao` e `referencia_pagamento`; a rota que
+  abriu a compra aciona `solicitar_cobranca`. Sem F4 não há ingresso pendente para resolver — F3 provê o
+  caminho, F4 o dispara.
 - **F1/F7 (para a blindagem):** o estado `cancelled` do evento é lido por `aplicar_resultado`; a prova de
   F3-C6/X13 depende do cancelamento de F7 (onda 4).
 - **Ambiente:** `./scripts/up.sh` sobe produto + banco + gateway com a seed; `$WEB=$API=http://localhost:8000`;
@@ -19,57 +20,59 @@
    - O que fazer: `POST /cobrancas` decide pelo final do cartão (0001/0003 aprovam; 0002/0004/outros
      recusam), responde `202` na hora e agenda um `POST` para o `callback_url` com
      `{"referencia","resultado"}` conforme o atraso de `GATEWAY_SPEED`; `GET /saude` responde `200`.
-   - Arquivos tocados: `gateway/gateway/app.py`, `gateway/Dockerfile`.
+   - Arquivos tocados: `gateway/gateway/main.py`, `gateway/gateway/regras.py`, `gateway/Dockerfile`.
    - Comando que comprova:
      ```
      curl -s -o /dev/null -w '%{http_code}\n' "http://localhost:8099/saude"                  # 200
      curl -s -X POST "http://localhost:8099/cobrancas" -H 'Content-Type: application/json' \
-       -d '{"referencia":"cob_teste","final_cartao":"0001","valor_cents":10000,"callback_url":"http://app:8000/pagamentos/callback"}' \
+       -d '{"referencia":"cob_teste","final_cartao":"0001","valor_centavos":10000,"callback_url":"http://app:8000/internos/pagamentos/callback"}' \
        -w '\n%{http_code}\n'                                                                    # 202 imediato
      ```
 
 2. **Implementar `pagamentos.cliente.solicitar_cobranca`.**
-   - O que fazer: montar o corpo (`referencia` nova `cob_…`, `final_cartao` de `ingresso.card_last4`,
-     `valor_cents` de `ingresso.price_cents`, `callback_url`), `POST` para `GATEWAY_URL/cobrancas`,
-     gravar `charge_ref` e devolver a referência.
-   - Arquivos tocados: `app/pagamentos/cliente.py`.
+   - O que fazer: montar o corpo (`referencia` de `ingresso.referencia_pagamento`, `final_cartao` de
+     `ingresso.final_cartao`, `valor_centavos` de `ingresso.preco_centavos`, `callback_url`), `POST` para
+     `GATEWAY_URL/cobrancas` e não bloquear a resposta ao comprador (R06).
+   - Arquivos tocados: `app/catraca/features/pagamentos/cliente.py`.
    - Comando que comprova:
      ```
      docker compose exec -T db psql -U catraca -d catraca -c \
-       "select id,charge_ref,status from tickets order by created_at desc limit 3;"
+       "select id,referencia_pagamento,status from ingressos order by criado_em desc limit 3;"
      ```
 
 3. **Implementar a rota de callback e `pagamentos.webhook.aplicar_resultado`.**
-   - O que fazer: `POST /pagamentos/callback` valida o corpo e chama `aplicar_resultado`, que trava a
-     linha por `charge_ref`, aplica só se `pending` e evento não cancelado, e é no-op caso contrário.
-   - Arquivos tocados: `app/pagamentos/webhook.py`, `app/web/rotas_pagamentos.py`.
+   - O que fazer: `POST /internos/pagamentos/callback` valida o corpo e chama `aplicar_resultado`, que
+     trava a linha por `referencia_pagamento`, aplica só se `pending` e evento não cancelado, e é no-op
+     caso contrário.
+   - Arquivos tocados: `app/catraca/features/pagamentos/webhook.py`,
+     `app/catraca/features/pagamentos/rotas.py`.
    - Comando que comprova:
      ```
      REF=$(docker compose exec -T db psql -U catraca -d catraca -tAc \
-       "select charge_ref from tickets where id='$T1';")
-     curl -s -X POST "$WEB/pagamentos/callback" -H 'Content-Type: application/json' \
+       "select referencia_pagamento from ingressos where id='$T1';")
+     curl -s -X POST "$WEB/internos/pagamentos/callback" -H 'Content-Type: application/json' \
        -d '{"referencia":"'$REF'","resultado":"declined"}' -o /dev/null -w '%{http_code}\n'
      docker compose exec -T db psql -U catraca -d catraca -c \
-       "select status from tickets where id='$T1';"
+       "select status from ingressos where id='$T1';"
      ```
 
-4. **Implementar a validação de cartão `pagamentos.cartao.validar_numero_cartao`.**
-   - O que fazer: função pura que aceita só 16 dígitos numéricos; exposta para F4 e F5 chamarem antes de
-     criar ingresso.
-   - Arquivos tocados: `app/pagamentos/cartao.py`.
+4. **Implementar a validação de cartão `pagamentos.cliente.validar_cartao`.**
+   - O que fazer: função pura que aceita só 16 dígitos numéricos (devolve os 16 dígitos; caso contrário
+     `None`); exposta para F4 e F5 chamarem antes de criar ingresso.
+   - Arquivos tocados: `app/catraca/features/pagamentos/cliente.py`.
    - Comando que comprova:
      ```
-     python3 -c "from app.pagamentos.cartao import validar_numero_cartao as v; \
-       assert v('4000000000000001') and not v('123') and not v('400000000000000a'); print('ok')"
+     docker compose exec -T app python3 -c "from catraca.features.pagamentos.cliente import validar_cartao as v; \
+       assert v('4000000000000001') == '4000000000000001' and v('123') is None and v('400000000000000a') is None; print('ok')"
      ```
 
 5. **Escrever os testes e rodar o gate.**
-   - O que fazer: `tests/test_pagamentos.py` com o gateway em modo rápido (`GATEWAY_SPEED=rapido`) para
+   - O que fazer: `tests/test_f3_pagamentos.py` com o gateway em modo rápido (`GATEWAY_SPEED=rapido`) para
      o round-trip, cobrindo os cinco finais, o callback idempotente (duas vezes) e o cartão curto.
-   - Arquivos tocados: `tests/test_pagamentos.py`.
+   - Arquivos tocados: `tests/test_f3_pagamentos.py`.
    - Comando que comprova:
      ```
-     pytest tests/test_pagamentos.py -q && ./scripts/gates.sh
+     docker compose --profile testes run --rm testes pytest -q /testes/test_f3_pagamentos.py && ./scripts/gates.sh
      ```
 
 ## Definition of Done desta feature
@@ -82,7 +85,8 @@
 - [ ] Resposta tardia de evento cancelado não muda o status (F3-C6, onda 4 com F7).
 - [ ] O modo padrão roda sem nenhuma chave real de pagamento (F3-C7).
 - [ ] Cartão fora de 16 dígitos é rejeitado antes de criar ingresso (F3-C8).
-- [ ] `pytest tests/test_pagamentos.py` passa e `./scripts/gates.sh` passa na branch.
+- [ ] `docker compose --profile testes run --rm testes pytest -q /testes/test_f3_pagamentos.py` passa e
+      `./scripts/gates.sh` passa na branch.
 - [ ] Contrato (`contrato.md`) executado item a item, com evidência arquivada.
 
 ## Riscos de integração
@@ -91,7 +95,7 @@
   rajada de F4-C4 degrada.
 - **Quebra X05:** se o callback não achar o ingresso (commit fora de ordem), o ingresso fica `pending`
   para sempre.
-- **Quebra X13/F7:** se `aplicar_resultado` ignorar `events.status = 'cancelled'`, a resposta tardia
+- **Quebra X13/F7:** se `aplicar_resultado` ignorar `eventos.status = 'cancelled'`, a resposta tardia
   confirma ingresso de evento cancelado.
 - **Quebra F3-C5:** sem a checagem `status = 'pending'`, o callback aplicado duas vezes mexe no estado.
 - **Quebra a API (F5):** se a validação de cartão mudar de módulo sem atualizar F4/F5, compras com cartão
