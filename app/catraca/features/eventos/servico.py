@@ -188,8 +188,18 @@ def editar_evento(
       cada compra vive em `ingressos.preco_centavos`;
     * evento cancelado não pode ser editado (R11).
     """
+    # A TRAVA. É a MESMA de `abrir_compra` e do cancelamento (ADR 0002), e tem de vir
+    # antes de qualquer leitura: sem ela, uma compra que commitasse entre a contagem das
+    # vagas ocupadas e a gravação da lotação deixaria a lotação ABAIXO do ocupado — mais
+    # ingressos vendidos que lugares (R03). Travar primeiro faz a edição e a compra
+    # serializarem: quem chega depois lê o estado de quem commitou.
+    linha_travada = conn.execute(
+        "select id from eventos where id = %s for update",
+        (evento_id,),
+    ).fetchone()
+
     evento = carregar_evento(conn, evento_id)
-    if evento is None:
+    if linha_travada is None or evento is None:
         raise NaoEncontrado("Evento não encontrado.")
     if evento.status == EVENTO_CANCELADO:
         raise ErroDeValidacao("Evento cancelado não pode ser editado.")
