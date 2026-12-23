@@ -14,6 +14,7 @@ import importlib
 import sys
 import types
 import uuid
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -62,6 +63,20 @@ def _callback(base_url: str, referencia: str, resultado: str) -> httpx.Response:
 def _ou_pular(resposta: httpx.Response, esperados: tuple[int, ...], dependencia: str) -> None:
     if resposta.status_code not in esperados:
         pytest.skip(f"depende de {dependencia}: HTTP {resposta.status_code}")
+
+
+def _mensagem_do_check_in(resposta: httpx.Response) -> str:
+    """A mensagem de R10 que o redirect do check-in entrega, já decodificada.
+
+    O cabeçalho `Location` é uma URI: o `RedirectResponse` do Starlette sempre
+    percent-encoda o valor, então o espaço do texto humano chega como `+` (ou `%20`) e o
+    acento como `%C3%A1`. Assertar o texto contra o cabeçalho cru é assertar contra o
+    encoding — e nenhuma URI válida tem espaço literal. O que interessa é a mensagem que
+    a página mostra, então é ela que se compara aqui.
+    """
+    destino = resposta.headers.get("location", "")
+    valores = parse_qs(urlsplit(destino).query).get("checkin", [""])
+    return valores[0]
 
 
 # ------------------------------------- inventário puro (import sem puxar a web toda)
@@ -426,14 +441,14 @@ def test_x09_codigo_de_meus_ingressos_e_o_que_o_checkin_aceita(base_url: str, ba
             f"/organizador/eventos/{evento}/check-in", data={"codigo": codigo}
         )
         _ou_pular(resposta, (303,), "F6 (check-in)")
-        assert "Entrada liberada" in resposta.headers.get("location", "")
+        assert _mensagem_do_check_in(resposta) == "Entrada liberada"
 
         outro = criar_e_publicar(organizador, nome=_nome("Outro X09"), lotacao=3, preco="10,00")
         recusa = organizador.post(
             f"/organizador/eventos/{outro}/check-in", data={"codigo": codigo}
         )
         _ou_pular(recusa, (303,), "F6 (check-in)")
-        assert "Ingresso inv%C3%A1lido" in recusa.headers.get("location", "")
+        assert _mensagem_do_check_in(recusa) == "Ingresso inválido para este evento"
 
 
 @pytest.mark.integra

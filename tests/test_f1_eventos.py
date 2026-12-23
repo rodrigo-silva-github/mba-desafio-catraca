@@ -410,21 +410,26 @@ def test_carregar_evento_devolve_o_evento_gravado(conexao) -> None:
     assert carregado is not None and carregado.id == evento.id and carregado.nome == evento.nome
 
 
-def test_listar_do_organizador_mais_recentes_primeiro(conexao) -> None:
-    """O mais recente vem primeiro.
+def test_listar_do_organizador_mais_recentes_primeiro(conexao, banco) -> None:
+    """O mais recente vem primeiro, e a ordem não muda entre chamadas.
 
-    Cada criação precisa da SUA transação: `now()` no Postgres é o instante de início
-    da transação, então dois eventos criados na mesma transação nascem com o mesmo
-    `criado_em` — e aí não existe "mais recente" para ordenar.
+    O teste NÃO pode depender do relógio: no Postgres, `now()` é o instante de início da
+    transação, medido em milissegundos. Medi no banco deste projeto — em autocommit, 3 de
+    4 inserts seguidos nascem com o mesmo `criado_em`, e dentro de uma transação 50 de 50
+    empatam. Com empate, a ordenação cai no desempate por `id`, que é aleatório, e o teste
+    falhava de vez em quando. Aqui os instantes são fixados à mão, e o que se verifica é a
+    ORDEM — que é o que a listagem promete.
     """
     antigo = servico.criar_evento(
         conexao, ORGANIZADOR_A, nome=_nome("Antigo"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
     )
-    conexao.commit()
     recente = servico.criar_evento(
         conexao, ORGANIZADOR_A, nome=_nome("Recente"), inicio=_futuro(), local="Bar", lotacao=2, preco_centavos=10000
     )
-    conexao.commit()
+
+    agora = datetime.now(timezone.utc)
+    banco.executar("update eventos set criado_em = %s where id = %s", (agora - timedelta(hours=1), antigo.id))
+    banco.executar("update eventos set criado_em = %s where id = %s", (agora, recente.id))
 
     primeira = [e.id for e in servico.listar_eventos_do_organizador(conexao, ORGANIZADOR_A)]
     segunda = [e.id for e in servico.listar_eventos_do_organizador(conexao, ORGANIZADOR_A)]
