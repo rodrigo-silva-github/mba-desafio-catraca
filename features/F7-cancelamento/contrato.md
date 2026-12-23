@@ -85,8 +85,8 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
 - **Comando / efeito observável:**
   ```
   curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/cancelar" -w '\n%{http_code}\n'
-  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c "map(select(.id==\"$E3\"))"   # []
-  curl -s "$WEB/" | grep -c '<E3 na vitrine>'                                                  # 0
+  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -c --arg e "$E3" 'map(select(.id==$e))'   # []
+  curl -s "$WEB/" | grep -c "$NOME_E3"                                                          # 0
   curl -s -w '\n%{http_code}\n' -X POST "$API/api/partner/events/$E3/purchases" \
     -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
     -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
@@ -102,7 +102,7 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T6" | jq -r '.status'   # refunded
   curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T5" | jq -r '.status'   # cancelled
   docker compose exec -T db psql -U catraca -d catraca -c \
-    "select status, count(*) from ingressos where evento_id='<E3>' group by status;"
+    "select status, count(*) from ingressos where evento_id='$E3' group by status;"
   ```
 - **Esperado:** T6 (`confirmed`) vira `refunded` e T5 (`pending`) vira `cancelled` em **até 10 s**
   após o cancelamento.
@@ -111,9 +111,14 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
 ### F7-C3 — Irreversível: não edita nem republica
 - **Comando / efeito observável:**
   ```
-  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/editar" -d 'nome=novo' -w '\n%{http_code}\n'   # recusa
-  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n'                # recusa
-  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E3>';"               # cancelled
+  # o editar exige o formulário COMPLETO (nome, inicio, local, lotacao, preco); mandar só o nome
+  # seria recusado por campo faltando e a recusa não poderia ser atribuída ao cancelamento.
+  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/editar" \
+    --data-urlencode "nome=$NOME_E3" --data-urlencode "inicio=$MES_QUE_VEM" \
+    --data-urlencode "local=Bar do Zé" --data-urlencode "lotacao=5" --data-urlencode "preco=50,00" \
+    -w '\n%{http_code}\n' -o /dev/null   # recusa
+  curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E3/publicar" -w '\n%{http_code}\n' -o /dev/null  # recusa
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='$E3';"   # cancelled
   ```
 - **Esperado:** edição e publicação recusadas; o evento permanece `cancelled`; o botão de editar não
   aparece na página.
@@ -123,7 +128,7 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
 - **Comando / efeito observável:**
   ```
   curl -s -b /tmp/catraca-f7-cookB.txt -X POST "$WEB/organizador/eventos/$E4/cancelar" -w '\n%{http_code}\n'   # E4 é de A → recusa
-  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E4>';"  # published
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='$E4';"  # published
   ```
 - **Esperado:** B recebe recusa; o evento de A permanece `published` e nenhum dado de A vaza.
 - **Evidência a arquivar:** a recusa e o `status` inalterado.
@@ -133,7 +138,7 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
 - **Comando / efeito observável:** com um evento **E_DRAFT** (rascunho), tentar cancelar.
   ```
   curl -s -b /tmp/catraca-f7-cookA.txt -X POST "$WEB/organizador/eventos/$E_DRAFT/cancelar" -w '\n%{http_code}\n'   # recusa
-  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='<E_DRAFT>';"  # draft
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from eventos where id='$E_DRAFT';"  # draft
   ```
 - **Esperado:** cancelar rascunho é recusado; o evento continua `draft` e nem aparece na vitrine/API.
 - **Evidência a arquivar:** a recusa e o `status`.
@@ -144,23 +149,32 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
   de um ingresso `declined` (cartão `…0002`, recusa rápida) **antes** de cancelar.
   ```
   docker compose exec -T db psql -U catraca -d catraca -c \
-    "select status, count(*) from ingressos where evento_id='<E3>' group by status order by status;"
+    "select status, count(*) from ingressos where evento_id='$E3' group by status order by status;"
   ```
 - **Esperado:** os `confirmed` de E3 viraram `refunded`; os `pending` viraram `cancelled`; os `declined`
   permanecem `declined` (não mudam). Nenhum ingresso de outro evento é afetado.
 - **Evidência a arquivar:** a contagem por status de E3 e a linha de um `declined` intocado.
 
-### X13 — Compra tardia (`…0004`) continua `cancelled` 45 s depois
+### X13 — As duas respostas tardias (`…0003` e `…0004`) não ressuscitam o ingresso
 > Cross-feature da aresta E13 (F3→F7). **Pressupõe F3 na `main`.** Verificável na onda 4.
-- **Comando / efeito observável:** a compra **T5** (cartão `…0004`? usar o `…0004` conforme o passo: a
-  compra lenta que o gateway responderá "recusado") foi feita logo antes do cancelamento; aos 45 s:
+- **Comando / efeito observável:** **T5** (cartão `…0003`, lento, o gateway **aprova**) e **T5b**
+  (cartão `…0004`, lento, o gateway **recusa**) foram comprados **antes** do cancelamento de E3 (F7-C1)
+  e o gateway só respondeu **depois** dele. Aos 45 s da compra de T5:
   ```
   sleep 45
-  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T5" | jq -r '.status'   # cancelled
+  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T5"  | jq -r '.status'   # cancelled
+  curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$T5b" | jq -r '.status'   # cancelled
+  # a resposta do gateway chegou de fato — e com o resultado que a tabela manda:
+  ref5=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select referencia_pagamento from ingressos where id='$T5'")
+  ref5b=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select referencia_pagamento from ingressos where id='$T5b'")
+  curl -s "$GW/cobrancas" | jq -c --arg r "$ref5"  '.[] | select(.referencia==$r) | {final_cartao, resultado}'   # 0003 approved
+  curl -s "$GW/cobrancas" | jq -c --arg r "$ref5b" '.[] | select(.referencia==$r) | {final_cartao, resultado}'   # 0004 declined
   ```
-- **Esperado:** mesmo com o gateway respondendo "recusado" depois, T5 continua `cancelled`. A resposta
-  tardia **não** muda o status (blindagem em `aplicar_resultado`, F3).
-- **Evidência a arquivar:** o status de T5 aos 45 s.
+- **Esperado:** o gateway grava **`approved`** na cobrança de T5 (`…0003`) e **`declined`** na de T5b
+  (`…0004`) — as duas chegaram **depois** do cancelamento — e **os dois ingressos continuam
+  `cancelled`**. A resposta tardia **não** muda o status (blindagem em `aplicar_resultado`, F3).
+- **Evidência a arquivar:** os dois status (`cancelled`) e as duas cobranças no gateway
+  (`approved`/`declined`).
 
 ### X14 — Organizador B recebe recusa; o evento de A continua publicado
 > Cross-feature da aresta E14 (F2→F7). **Pressupõe F2 na `main`.** Verificável na onda 4.
@@ -189,7 +203,7 @@ echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
 | F7-C4 | F7-C4 — Só o dono cancela |
 | X11 (E11) | X11 — Só `published` cancela |
 | X12 (E12) | X12 — Transição exata dos ingressos |
-| X13 (E13) | X13 — Compra tardia continua `cancelled` |
+| X13 (E13) | X13 — As duas respostas tardias não ressuscitam |
 | X14 (E14) | X14 — B recusado, evento de A publicado |
 | X17 (E17) | X17 (parte de F7) — Estornados e Vagas 0 (pleno em F8) |
 
