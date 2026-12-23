@@ -79,6 +79,11 @@ sleep 8   # T6 -> confirmed, T7 -> declined
 echo "E1=$E1 E4=$E4 E_DRAFT=$E_DRAFT E3=$E3 T5=$T5 T5b=$T5b T6=$T6 T7=$T7"
 ```
 
+**A janela dos cartões lentos.** T5 (`…0003`) e T5b (`…0004`) só estão `pending` nos 30–40 s
+seguintes à compra: rode o cancelamento (F7-C1) **dentro dessa janela**. Se o gateway já respondeu,
+T5 vira `confirmed` (e o cancelamento o estorna) e T5b vira `declined` — o item X13, que prova a
+corrida da resposta tardia, deixa de exercitar o caso `pending → cancelled`.
+
 ## Itens verificáveis
 
 ### F7-C1 — Cancelar tira da vitrine e da API; compra posterior dá `404 event_not_available`

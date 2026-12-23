@@ -46,10 +46,12 @@ export WEB=http://localhost:8000
 export API=$WEB
 export KEY=catraca-parceiro-local
 JAR_A=/tmp/catraca-f8-cookA.txt
+JAR_B=/tmp/catraca-f8-cookB.txt
 JAR_P=/tmp/catraca-f8-participante.txt
 MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
 
 curl -s -c "$JAR_A" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
+curl -s -c "$JAR_B" -o /dev/null -d 'email=bruno.organizador@catraca.dev&senha=organizador123' "$WEB/entrar"
 curl -s -c "$JAR_P" -o /dev/null -d 'email=paula.participante@catraca.dev&senha=participante123' "$WEB/entrar"
 
 criar() {  # nome lotacao preco -> id do evento

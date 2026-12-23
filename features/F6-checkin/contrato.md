@@ -45,10 +45,12 @@ export WEB=http://localhost:8000
 export API=$WEB
 export KEY=catraca-parceiro-local
 JAR_A=/tmp/catraca-f6-cookA.txt
+JAR_B=/tmp/catraca-f6-cookB.txt
 JAR_P=/tmp/catraca-f6-participante.txt
 MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
 
 curl -s -c "$JAR_A" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
+curl -s -c "$JAR_B" -o /dev/null -d 'email=bruno.organizador@catraca.dev&senha=organizador123' "$WEB/entrar"
 curl -s -c "$JAR_P" -o /dev/null -d 'email=paula.participante@catraca.dev&senha=participante123' "$WEB/entrar"
 
 criar() {  # nome lotacao preco -> id do evento (o Location do 303 traz o id)
@@ -150,7 +152,9 @@ docker compose exec -T db psql -U catraca -d catraca -c "update ingressos set ch
   docker compose exec -T db psql -U catraca -d catraca -c "select status, check_in_em from ingressos where codigo='$C2';"
   ```
 - **Esperado:** mensagem `Ingresso não confirmado`; no banco, `check_in_em` continua NULL e o
-  `status` continua `pending` (não é marcado como utilizado).
+  `status` **não** vira `confirmed` (não é marcado como utilizado). Rode o check-in **dentro** da
+  janela de 30–40 s da compra de C2 para o `status` ainda ser `pending`; depois disso ele é
+  `declined`, que cai no mesmo ramo e também não marca.
 - **Evidência a arquivar:** a mensagem e a linha do banco.
 
 ### X08 — Formulário de check-in na página de gestão; cancelado mostra "Evento cancelado"
