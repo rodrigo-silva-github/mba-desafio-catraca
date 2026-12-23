@@ -118,7 +118,11 @@
   ```
 - **Esperado:** reduzir para 1 → `400` e `lotacao` segue `2`; aumentar para 3 → `303` e `lotacao` vira
   `3`. (R03)
-- **Evidência a arquivar:** códigos HTTP e as consultas de `lotacao`.
+- **Corrida (o encontro com F4):** a regra vale também com uma compra em andamento, e o comando acima
+  não a exercita — ele é sequencial. `tests/test_concorrencia_edicao_e_cancelamento.py` força a compra
+  a commitar no meio da edição e exige `vagas ocupadas <= lotação`: com a trava da linha do evento, a
+  edição espera a compra e **recusa** a lotação 3 (são 4 ocupadas).
+- **Evidência a arquivar:** códigos HTTP, as consultas de `lotacao` e o teste da corrida em verde.
 
 ### F1-C6 — Mudar o preço não altera compras anteriores; novas compras usam o preço novo
 - **Comando / efeito observável:** (verificável a partir da **onda 2**, depende de F4 gravar
