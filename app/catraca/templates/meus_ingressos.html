@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Meus ingressos · Catraca{% endblock %}
+
+{# Dono: F4. Mostra evento, status e código de cada ingresso do participante (R09). #}
+{% block conteudo %}
+  <h1>Meus ingressos</h1>
+
+  {% if not ingressos %}
+    <p class="vazio">Você ainda não comprou nenhum ingresso.</p>
+  {% endif %}
+
+  <table class="tabela">
+    <thead>
+      <tr><th>Evento</th><th>Quando</th><th>Status</th><th>Código</th></tr>
+    </thead>
+    <tbody>
+      {% for linha in ingressos %}
+        <tr>
+          <td>{{ linha.evento.nome }}</td>
+          <td>{{ linha.evento.inicio | data_hora }}</td>
+          <td><span class="selo selo-{{ linha.ingresso.status }}">{{ rotulo_do_ingresso[linha.ingresso.status] }}</span></td>
+          <td><code class="codigo">{{ linha.ingresso.codigo }}</code></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

@@ -1,0 +1,41 @@
+"""A tabela do brief: quem decide o resultado e quanto tempo o gateway leva."""
+
+from __future__ import annotations
+
+# Velocidades aceitas em GATEWAY_SPEED.
+VELOCIDADE_PADRAO = "normal"
+VELOCIDADE_RAPIDA = "rapido"
+
+# Fator aplicado no modo rápido. O modo rápido NUNCA muda o veredicto — só o atraso.
+FATOR_RAPIDO = 10.0
+PISO_RAPIDO = 0.2
+
+
+def decidir(final_do_cartao: str) -> tuple[str, float]:
+    """Devolve `(resultado, atraso_em_segundos)` para o final do cartão.
+
+    Tabela do brief, com o atraso SORTEADO dentro da faixa (não fixo — o brief fala
+    "entre 2 e 5 segundos", e um atraso fixo seria uma leitura pobre da regra):
+
+        "0001" -> ("approved", uniforme entre 2 e 5)
+        "0002" -> ("declined", uniforme entre 2 e 5)
+        "0003" -> ("approved", uniforme entre 30 e 40)
+        "0004" -> ("declined", uniforme entre 30 e 40)
+        outro  -> ("declined", uniforme entre 2 e 5)
+
+    `GATEWAY_SPEED=rapido` divide o atraso por 10 (piso de 0,2 s) e mantém o
+    resultado igual; `normal` é o padrão e é o modo que o avaliador usa.
+    """
+    raise NotImplementedError("F3/gateway: decidir")
+
+
+def velocidade() -> str:
+    import os
+
+    return (os.environ.get("GATEWAY_SPEED") or VELOCIDADE_PADRAO).strip().lower()
+
+
+def atraso_efetivo(atraso: float) -> float:
+    if velocidade() == VELOCIDADE_RAPIDA:
+        return max(PISO_RAPIDO, atraso / FATOR_RAPIDO)
+    return atraso

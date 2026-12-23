@@ -1,0 +1,103 @@
+{
+  "projeto": "Catraca",
+  "descricao": "MVP de venda de ingressos para eventos pequenos, construído em modo agente sobre o brief da fundadora.",
+  "atualizadoEm": null,
+  "branch": "main",
+  "ondas": [
+    { "id": "onda-1", "paralela": true, "features": ["F1", "F2", "F3"], "status": "pendente" },
+    { "id": "onda-2", "paralela": false, "features": ["F4"], "status": "pendente" },
+    { "id": "onda-3", "paralela": true, "features": ["F5", "F6"], "status": "pendente" },
+    { "id": "onda-4", "paralela": true, "features": ["F7", "F8"], "status": "pendente" }
+  ],
+  "features": [
+    {
+      "id": "F1",
+      "nome": "Eventos: criação, edição e publicação",
+      "onda": 1,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F2",
+      "nome": "Contas, sessão e escopo de acesso",
+      "onda": 1,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F3",
+      "nome": "Pagamentos: gateway simulado e resposta assíncrona",
+      "onda": 1,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F4",
+      "nome": "Vagas, compra na vitrine e Meus ingressos",
+      "onda": 2,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F5",
+      "nome": "API de parceiros",
+      "onda": 3,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F6",
+      "nome": "Check-in",
+      "onda": 3,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F7",
+      "nome": "Cancelamento do evento",
+      "onda": 4,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    },
+    {
+      "id": "F8",
+      "nome": "Painel do evento",
+      "onda": 4,
+      "status": "pendente",
+      "branch": null,
+      "pullRequest": null,
+      "relatorioMaisRecente": null,
+      "relatorios": []
+    }
+  ],
+  "artefatos": {
+    "prd": "docs/prd.md",
+    "agentes": "AGENTS.md",
+    "estado": "docs/estado.json",
+    "decisoes": "docs/adr",
+    "evidencias": "docs/evidencias",
+    "harness": "scripts",
+    "testes": "tests"
+  }
+}

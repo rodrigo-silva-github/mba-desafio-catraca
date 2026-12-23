@@ -1,0 +1,226 @@
+# Catraca
+
+MVP de venda de ingressos para eventos pequenos (shows em bar, workshops, meetups),
+construído **do zero, em modo agente**, a partir do brief da fundadora — com PRD, spec,
+plano e contrato por feature, entrega em ondas (três delas em paralelo) e avaliação
+independente de quem implementou.
+
+O brief nasceu de um fracasso: a primeira tentativa do produto foi feita feature a
+feature, cada uma passou sozinha e o conjunto quebrou — evento cancelado continuava
+deixando gente entrar, o painel somava estorno como receita e um show de 100 lugares
+vendeu 112 ingressos. Este repositório é a segunda tentativa, com as regras valendo
+**quando as features se encontram**.
+
+---
+
+## Como rodar
+
+Pré-requisitos: **Docker** (com `docker compose`) e **Git**. Nada mais — nem Node, nem
+Python, nem arquivo `.env`. O runtime do produto vive na imagem.
+
+```bash
+git clone https://github.com/rodrigo-silva-github/mba-desafio-catraca.git
+cd mba-desafio-catraca
+./scripts/up.sh          # sobe tudo e carrega a seed
+```
+
+`./scripts/up.sh` equivale a `docker compose up -d --build --wait` seguido da conferência
+da seed. Em um clone limpo é o **único** passo: o produto fica acessível com a seed
+carregada.
+
+| Comando | O que faz |
+|---|---|
+| `./scripts/up.sh` | **sobe** banco, gateway simulado e produto, com a seed carregada |
+| `./scripts/down.sh` | **derruba** tudo que a subida iniciou — nenhuma porta responde, nenhum container do projeto fica vivo |
+| `./scripts/gates.sh` | roda **lint + testes automatizados** (inclui a rajada de concorrência de R07) em um ambiente isolado, e derruba o ambiente no fim |
+
+Extras úteis:
+
+```bash
+./scripts/seed.sh                                   # recarrega a seed (idempotente)
+docker compose --profile testes run --rm testes pytest -q /testes   # suíte contra o ambiente no ar
+docker compose --profile testes run --rm testes \
+  pytest -q /testes/test_fluxo_do_avaliador.py      # o fluxo do brief, de ponta a ponta
+```
+
+O modo padrão usa o **gateway de pagamento simulado** deste repositório e **não exige
+nenhuma chave real**.
+
+## Endereços
+
+| | Endereço |
+|---|---|
+| produto (`$WEB`) | `http://localhost:8000` |
+| API de parceiros (`$API`) | `http://localhost:8000/api/partner` |
+| gateway simulado | `http://localhost:8099` (as cobranças recebidas ficam em `GET /cobrancas`) |
+
+As portas são parametrizáveis (`WEB_PORT`, `GATEWAY_PORTA`, `DB_PORT`) — ver
+`.env.example`.
+
+## Credenciais
+
+Vêm da **seed**, que roda na subida. A chave de parceiro vem do ambiente.
+
+| Papel | E-mail | Senha |
+|---|---|---|
+| organizador A | `ana.organizadora@catraca.dev` | `organizador123` |
+| organizador B | `bruno.organizador@catraca.dev` | `organizador123` |
+| participante | `paula.participante@catraca.dev` | `participante123` |
+
+| | |
+|---|---|
+| chave de parceiro (`X-Api-Key`) | `catraca-parceiro-local` |
+
+Organizadores **não** se cadastram pelo produto: as contas vêm da seed (é fora de
+escopo por decisão do brief). O participante pode criar a própria conta pela tela de
+cadastro.
+
+Exemplo do fluxo do avaliador, do primeiro comando:
+
+```bash
+export WEB=http://localhost:8000
+export API=http://localhost:8000
+export KEY=catraca-parceiro-local
+
+curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events"
+```
+
+---
+
+## Mapa dos artefatos
+
+| Artefato | Onde |
+|---|---|
+| **PRD** — features, provê/consome, grafo de dependências, ondas, critérios de aceite (inclusive os cross-feature), fora de escopo | [`docs/prd.md`](docs/prd.md) |
+| **spec, plano e contrato** de cada feature | `features/<ID>-<slug>/{spec,plano,contrato}.md` |
+| **relatórios de avaliação** (imutáveis, um por rodada) | `features/<ID>-<slug>/relatorios/` |
+| **arquivo de estado do projeto** | [`docs/estado.json`](docs/estado.json) |
+| **AGENTS.md** (porta de entrada dos agentes) | [`AGENTS.md`](AGENTS.md) |
+| **decisões** (ADRs) | [`docs/adr/`](docs/adr/) |
+| **evidências cruas** (saídas de comando arquivadas) | [`docs/evidencias/`](docs/evidencias/) |
+| **harness** (subir, derrubar, gates, seed) | [`scripts/`](scripts/), [`compose.yaml`](compose.yaml), [`tests/`](tests/) |
+| **produto** | [`app/`](app/) |
+| **gateway simulado** | [`gateway/`](gateway/) |
+
+As oito features:
+
+| ID | Feature | Onda | Pasta |
+|---|---|---|---|
+| F1 | Eventos: criação, edição e publicação | 1 (paralela) | [`features/F1-eventos`](features/F1-eventos) |
+| F2 | Contas, sessão e escopo de acesso | 1 (paralela) | [`features/F2-contas`](features/F2-contas) |
+| F3 | Pagamentos: gateway simulado e resposta assíncrona | 1 (paralela) | [`features/F3-pagamentos`](features/F3-pagamentos) |
+| F4 | Vagas, compra na vitrine e Meus ingressos | 2 | [`features/F4-vagas-e-compra`](features/F4-vagas-e-compra) |
+| F5 | API de parceiros | 3 (paralela) | [`features/F5-api-parceiros`](features/F5-api-parceiros) |
+| F6 | Check-in | 3 (paralela) | [`features/F6-checkin`](features/F6-checkin) |
+| F7 | Cancelamento do evento | 4 (paralela) | [`features/F7-cancelamento`](features/F7-cancelamento) |
+| F8 | Painel do evento | 4 (paralela) | [`features/F8-painel`](features/F8-painel) |
+
+### PRs da onda paralela
+
+<!-- preenchido na entrega: uma linha por PR, com o link e o commit inicial de cada um -->
+
+| Onda | Feature | PR | Primeiro commit | Último commit |
+|---|---|---|---|---|
+| 1 | F1, F2, F3 | _a preencher_ | | |
+| 3 | F5, F6 | _a preencher_ | | |
+| 4 | F7, F8 | _a preencher_ | | |
+
+---
+
+## Decisões
+
+As decisões completas estão em [`docs/adr/`](docs/adr/); as três que o brief cobra no
+README estão aqui em resumo.
+
+### Stack, e por quê
+
+**Python 3.12 + FastAPI** com **Postgres 17** e **HTML renderizado no servidor**
+(Jinja2), tudo em containers do `docker compose`. O acesso ao banco é **SQL explícito
+com psycopg 3, sem ORM** — porque a regra que derrubou a primeira tentativa (R07) é uma
+regra sobre *transação*, e transação é uma coisa que se escreve, não que se configura.
+A máquina do avaliador precisa apenas de **Docker**: o runtime vive na imagem, e o
+código é montado do checkout (`./app:/srv/app:ro`), o que também faz o rebuild de uma
+onda paralela em worktree custar segundos. Vitrine, página de gestão e API de parceiros
+são o mesmo processo — `$WEB` e `$API` são o mesmo host, e a API vive sob
+`/api/partner`. Detalhes e alternativas descartadas: [ADR 0001](docs/adr/0001-stack-e-ambiente.md).
+
+### Como R07 foi garantida sob concorrência
+
+**As vagas ocupadas são derivadas** — contagem de ingressos `pending` + `confirmed` na
+tabela `ingressos` —, **nunca uma coluna contadora**. E a compra roda em uma transação
+que **trava a linha do evento** antes de contar e de inserir:
+
+```sql
+select * from eventos where id = %s for update;          -- serializa as compras DESTE evento
+select count(*) from ingressos where evento_id = %s and status in ('pending','confirmed');
+insert into ingressos (…, 'pending', …);                 -- só então
+```
+
+Contar e inserir na mesma transação travada é o que torna o overflow impossível por
+construção: o pior caso é a compra esperar, nunca passar da lotação. O mesmo
+`FOR UPDATE` é usado pelo cancelamento, de modo que cancelar e comprar não se cruzam.
+
+**A prova é um teste, não um argumento.** `tests/test_concorrencia.py` dispara 30
+compras simultâneas (threads) contra a API de parceiros em eventos novos de lotação 5 e
+confere **as respostas HTTP e o banco**: exatamente 5 `202`, 25 `409`, `availableSeats`
+0. São três rodadas, porque rajada que passa uma vez não prova nada. Racional completo
+em [ADR 0002](docs/adr/0002-r07-sob-concorrencia.md).
+
+### Como a resposta assíncrona do gateway foi implementada
+
+O gateway é um **processo separado** (`gateway/`, serviço `gateway` do compose, porta
+8099), e não uma função dentro do produto — se ele fosse código de casa, a assincronia
+seria uma promessa do próprio código que a deveria cumprir. O produto:
+
+1. cria o ingresso **`pending`** e responde ao comprador **sem esperar** (R06);
+2. **depois** pede a cobrança a `POST /cobrancas`, que responde `202` na hora e agenda a
+   decisão;
+3. recebe a decisão em `POST /internos/pagamentos/callback` e só então move o ingresso
+   para `confirmed` ou `declined` (R08).
+
+O callback é **idempotente** e **não ressuscita ingresso de evento cancelado**: ele só
+transiciona o que está `pending`, e o cancelamento (R11) já não deixa nenhum `pending`
+para trás — é assim que "resposta que chegue depois não muda o status" vale sem prazo.
+O produto nunca dorme e nunca decide pagamento; a assincronia é um fato observável (a
+compra fica `pending` e o status muda sozinho alguns segundos depois). Em
+[ADR 0003](docs/adr/0003-resposta-assincrona-do-gateway.md).
+
+### Como a avaliação foi isolada do implementador
+
+**Quem implementa não avalia** ([ADR 0004](docs/adr/0004-avaliacao-independente.md)).
+Cada feature foi implementada por um agente em contexto isolado (recebe a spec, o plano,
+o contrato e o código congelado — nunca a conversa de quem orquestra) e **avaliada por
+um segundo agente, em subagente novo de contexto vazio**, que só recebe o brief, o PRD,
+o contrato da feature e o endereço do ambiente. O relatório registra **data, commit
+avaliado, ferramenta, modelo** e o veredito de cada item com evidência, e **nunca é
+editado depois do commit que o criou** — o que se confere com um `git log` de um único
+commit por relatório:
+
+```bash
+git log --format="%h %ad" --date=iso -- features/F5-api-parceiros/relatorios/
+```
+
+Item reprovado volta para correção **em PR nova** e gera **relatório novo**; o reprovado
+fica onde está. Regressão entre features é pega pelo
+`tests/test_fluxo_do_avaliador.py`, rodado na `main` ao final.
+
+Ferramenta usada nesta entrega: **Hermes Agent** (subagentes de contexto isolado); o
+modelo de cada execução está no cabeçalho do relatório correspondente.
+
+### Sobre o harness
+
+Três comandos, nenhum passo manual ([ADR 0005](docs/adr/0005-modos-do-harness.md)): o
+**modo padrão** (`GATEWAY_SPEED=normal`) segue a tabela de atrasos do brief e é o que o
+avaliador usa; os **gates** sobem um ambiente isolado (projeto, portas e volumes
+próprios) com o gateway em **modo rápido** — que divide o atraso por 10 e **não muda
+nenhum veredicto** — e derrubam esse ambiente no fim, inclusive quando falham.
+
+---
+
+## Regras de entrega
+
+- Um projeto por repositório: **este**.
+- Tudo na branch `main`.
+- Os PRs das ondas paralelas continuam visíveis no GitHub (as branches podem ser
+  apagadas depois do merge).
+- Nenhum relatório de avaliação foi alterado depois do commit que o criou.

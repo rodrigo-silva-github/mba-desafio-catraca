@@ -1,0 +1,232 @@
+# Contrato — F3 Pagamentos
+
+- **Onda:** 1
+- **Provê:** o gateway simulado (serviço `gateway`) e, no produto, o caminho assíncrono —
+  `pagamentos.cliente.solicitar_cobranca`, `pagamentos.webhook.aplicar_resultado`,
+  `pagamentos.cartao.validar_numero_cartao` e a rota `POST /pagamentos/callback`.
+- **Consome:** o ingresso `pending` + referência de cobrança criados por **F4** (`abrir_compra`); o
+  estado `cancelled` do evento de **F1**/**F7** para não ressuscitar ingresso de evento cancelado.
+- **Relações cobertas:** E04, E05, E13 (itens X04, X05, X13 abaixo).
+
+## Pré-requisitos de ambiente
+
+1. Subir tudo (produto + banco + gateway) com a seed:
+   ```
+   ./scripts/up.sh
+   ```
+2. Endereços e credenciais:
+   ```
+   WEB=http://localhost:8000
+   API=http://localhost:8000
+   KEY=<chave de parceiro do README>            # padrão: catraca-parceiro-local
+   ORG_A_EMAIL=<organizador A do README>; ORG_A_SENHA=<senha A do README>
+   PART_EMAIL=<participante do README>;   PART_SENHA=<senha do participante do README>
+   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/sessao" \
+     --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" -o /dev/null
+   curl -s -c /tmp/part.txt -b /tmp/part.txt -X POST "$WEB/sessao" \
+     --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null
+   ```
+3. Modo padrão (o do avaliador) com os atrasos da tabela do brief:
+   ```
+   grep -E 'GATEWAY_SPEED' .env.example compose.yaml    # normal é o padrão
+   ```
+4. Helpers usados nos itens:
+   ```
+   psql_catraca() { docker compose exec -T db psql -U catraca -d catraca -c "$1"; }
+   # cria e publica um evento com o organizador A; imprime o id
+   novo_evento() {  # $1=lotacao $2=preco $3=nome
+     local loc id
+     loc=$(curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos" \
+       --data-urlencode "nome=$3" --data-urlencode "inicio=2027-06-01T20:00" \
+       --data-urlencode "local=Bar" --data-urlencode "lotacao=$1" --data-urlencode "preco=$2" \
+       -o /dev/null -w '%{redirect_url}')
+     id=$(echo "$loc" | grep -o 'evt_[A-Za-z0-9]*' | head -1)
+     curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$id/publicar" -o /dev/null
+     echo "$id"
+   }
+   compra_api() {  # $1=evento $2=cartao -> imprime o ticketId
+     curl -s -X POST "$API/api/partner/events/$1/purchases" -H "X-Api-Key: $KEY" \
+       -H 'Content-Type: application/json' \
+       -d "{\"buyerEmail\":\"t@example.com\",\"cardNumber\":\"$2\"}" | jq -r .ticketId
+   }
+   status_ticket() { curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$1" | jq -r .status; }
+   # ATENÇÃO: use um evento com lotação folgada por item; cada compra ocupa uma vaga.
+   ```
+
+## Itens verificáveis
+
+### F3-C1 — O gateway decide pelo final do cartão
+- **Comando / efeito observável:**
+  ```
+  EC=$(novo_evento 10 10.00 "Cartoes F3-C1")
+  T1=$(compra_api $EC 4000000000000001); T2=$(compra_api $EC 4000000000000002)
+  TX=$(compra_api $EC 4000000000000009)
+  sleep 6
+  for T in $T1 $T2 $TX; do echo "$T -> $(status_ticket $T)"; done
+  # cartões lentos (30-40 s): checar depois de 40 s
+  T3=$(compra_api $EC 4000000000000003); T4=$(compra_api $EC 4000000000000004)
+  sleep 41
+  echo "$T3 -> $(status_ticket $T3)"; echo "$T4 -> $(status_ticket $T4)"
+  ```
+- **Esperado:** `0001 → confirmed`; `0002 → declined`; `0009` (outro final) → `declined`; `0003 →
+  confirmed`; `0004 → declined`. (brief)
+- **Evidência a arquivar:** a lista `ticket -> status` das duas rodadas.
+
+### F3-C2 — O atraso padrão segue a tabela do brief
+- **Comando / efeito observável:**
+  ```
+  EC=$(novo_evento 10 10.00 "Cartoes F3-C2")
+  T=$(compra_api $EC 4000000000000001); sleep 2; echo "2s: $(status_ticket $T)"; sleep 4; echo "6s: $(status_ticket $T)"
+  TL=$(compra_api $EC 4000000000000003); sleep 6; echo "6s(lento): $(status_ticket $TL)"; sleep 30; echo "36s(lento): $(status_ticket $TL)"
+  ```
+- **Esperado:** `0001` ainda `pending` em 2 s e `confirmed` em ~6 s (2–5 s); `0003` ainda `pending` em
+  6 s e `confirmed` entre 30 s e 40 s. O modo padrão é `normal`. (brief)
+- **Evidência a arquivar:** as quatro leituras com o instante e o `GATEWAY_SPEED` vigente.
+
+### F3-C3 — A compra é respondida sem esperar o gateway
+- **Comando / efeito observável:**
+  ```
+  EC=$(novo_evento 10 10.00 "Cartoes F3-C3")
+  time curl -s -o /tmp/r.json -w '%{http_code}\n' -X POST "$API/api/partner/events/$EC/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"t@example.com","cardNumber":"4000000000000003"}'
+  jq -r .status /tmp/r.json
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select status from tickets where id='$(jq -r .ticketId /tmp/r.json)';"
+  ```
+- **Esperado:** `202` em bem menos que os 30 s do cartão `0003`; resposta `status: "pending"` e o
+  ingresso no banco `pending`. (R06)
+- **Evidência a arquivar:** o tempo do `time`, o corpo e o status no banco.
+
+### F3-C4 — Aprovado vira `confirmed`; recusado vira `declined` e libera a vaga
+- **Comando / efeito observável:** (verificável a partir da **onda 2**, com F4 no ar)
+  ```
+  EC=$(novo_evento 1 10.00 "Cartoes F3-C4")
+  T=$(compra_api $EC 4000000000000002); sleep 6
+  echo "$(status_ticket $T)"                                             # declined
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select count(*) from tickets where event_id='$EC' and status in ('pending','confirmed');"  # 0 (vaga livre)
+  T2=$(compra_api $EC 4000000000000001); sleep 6; echo "$(status_ticket $T2)"   # confirmed
+  ```
+- **Esperado:** recusa → `declined` e as vagas ocupadas voltam a `0`; aprovação → `confirmed`. (R08)
+- **Evidência a arquivar:** os status e a contagem de ocupadas.
+
+### F3-C5 — O callback é idempotente
+- **Comando / efeito observável:**
+  ```
+  EC=$(novo_evento 5 10.00 "Cartoes F3-C5")
+  T=$(compra_api $EC 4000000000000001); sleep 6; echo "antes: $(status_ticket $T)"   # confirmed
+  REF=$(docker compose exec -T db psql -U catraca -d catraca -tAc "select charge_ref from tickets where id='$T';")
+  curl -s -X POST "$WEB/pagamentos/callback" -H 'Content-Type: application/json' \
+    -d '{"referencia":"'$REF'","resultado":"confirmed"}' -o /dev/null -w '%{http_code}\n'   # 2ª aplicação
+  echo "depois: $(status_ticket $T)"
+  docker compose exec -T db psql -U catraca -d catraca -c "select status from tickets where id='$T';"
+  ```
+- **Esperado:** após aplicar o mesmo resultado de novo (e mesmo um `resultado` contrário), o status
+  **não** muda: segue `confirmed`. (R08)
+- **Evidência a arquivar:** os status antes/depois e o código HTTP do callback.
+
+### F3-C6 — Resposta tardia após cancelamento não muda o status
+- **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
+  ```
+  EC=$(novo_evento 5 10.00 "Cartoes F3-C6"); T=$(compra_api $EC 4000000000000003)  # aprova, mas lento
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$EC/cancelar" -o /dev/null          # < 30 s da compra
+  sleep 45                                                                           # o gateway já respondeu
+  status_ticket $T                                                                   # cancelled (não confirmed)
+  ```
+- **Esperado:** o ingresso continua `cancelled` 45 s depois — a aprovação tardia não o confirma. Depende
+  de F7 (onda 4). (R11)
+- **Evidência a arquivar:** o status final e o horário do cancelamento/da resposta.
+
+### F3-C7 — O modo padrão roda sem nenhuma chave real
+- **Comando / efeito observável:**
+  ```
+  grep -RIn -Ei 'stripe|mercadopago|pagarme|api[_-]?key.*pag|secret.*pay' app gateway compose.yaml .env.example \
+    || echo 'nenhuma chave de pagamento'
+  ./scripts/up.sh >/dev/null 2>&1 && echo 'subiu no modo simulado'
+  ```
+- **Esperado:** nenhuma referência a provedor real de pagamento e a única chave é a de parceiro
+  (`PARTNER_API_KEY`); o produto sobe e vende no modo simulado. (harness)
+- **Evidência a arquivar:** a saída do `grep` e a mensagem de subida.
+
+### F3-C8 — Cartão fora do formato de 16 dígitos é rejeitado antes de criar ingresso
+- **Comando / efeito observável:** (vitrine = onda 2; API = onda 3)
+  ```
+  EC=$(novo_evento 5 10.00 "Cartoes F3-C8")
+  # API:
+  curl -s -w '\n%{http_code}\n' -X POST "$API/api/partner/events/$EC/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"t@example.com","cardNumber":"123"}'                              # 422 invalid_request
+  # vitrine (participante logado):
+  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$EC/comprar" \
+    --data-urlencode 'cartao=123' -o /dev/null -w '%{http_code}\n'                      # 400
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select count(*) from tickets where event_id='$EC';"                                 # 0
+  ```
+- **Esperado:** API → `422 {"error":"invalid_request"}`; vitrine → `400`; **nenhum** ingresso criado
+  (contagem `0`). (brief)
+- **Evidência a arquivar:** os códigos HTTP e a contagem.
+
+### X04 — E04 F4→F3 (o gateway recebe a solicitação logo após a compra)
+- **Comando / efeito observável:** (verificável a partir da **onda 2**, depois do merge de F4)
+  ```
+  EC=$(novo_evento 5 10.00 "Cartoes X04")
+  T=$(compra_api $EC 4000000000000003)     # aprovado, mas o callback só vem em 30-40 s
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select status,charge_ref from tickets where id='$T';"
+  ```
+- **Esperado:** imediatamente após a compra o ingresso está `pending` e `charge_ref` **não é nulo** (o
+  produto obteve a referência do gateway, provando que ele recebeu a solicitação). Depende de F4 (onda 2)
+  criar o ingresso e chamar `solicitar_cobranca`. (R06)
+- **Evidência a arquivar:** a linha do banco.
+
+### X05 — E05 F3→F4 (aprovado sai de `pending` para `confirmed` em até 5 s)
+- **Comando / efeito observável:** (status verificável na **onda 2**; a parte do painel, na **onda 4**)
+  ```
+  EC=$(novo_evento 5 100.00 "Cartoes X05"); T=$(compra_api $EC 4000000000000001)
+  sleep 5; status_ticket $T                                                  # confirmed
+  docker compose exec -T db psql -U catraca -d catraca -c \
+    "select count(*) from tickets where event_id='$EC' and status='confirmed';"   # 1
+  # (painel — onda 4, F8): curl -s -b /tmp/orgA.txt "$WEB/eventos/$EC/gestao" | grep -i 'confirmados'
+  ```
+- **Esperado:** com o final `0001`, o ingresso passa a `confirmed` em até 5 s e a contagem de
+  confirmados do evento vira `1` (o número do painel é verificado na onda 4). Depende de F4 (onda 2).
+  (R08, R12)
+- **Evidência a arquivar:** o status e a contagem.
+
+### X13 — E13 F3→F7 (resposta tardia de `0004` não tira o `cancelled`)
+- **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
+  ```
+  EC=$(novo_evento 5 10.00 "Cartoes X13"); T=$(compra_api $EC 4000000000000004)  # recusa, mas lenta
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$EC/cancelar" -o /dev/null         # < 30 s
+  sleep 45
+  status_ticket $T                                                                  # cancelled
+  ```
+- **Esperado:** 45 s depois (quando o gateway responde "recusado"), o ingresso continua `cancelled`.
+  Depende de F7 (onda 4). (R11)
+- **Evidência a arquivar:** o status final e os instantes.
+
+## Mapa critério → item
+
+| Critério (PRD) | Item(ns) do contrato |
+|---|---|
+| F3-C1 | F3-C1 |
+| F3-C2 | F3-C2 |
+| F3-C3 | F3-C3 |
+| F3-C4 | F3-C4 |
+| F3-C5 | F3-C5 |
+| F3-C6 | F3-C6 |
+| F3-C7 | F3-C7 |
+| F3-C8 | F3-C8 |
+| X04 (E04 F4→F3) | X04 |
+| X05 (E05 F3→F4) | X05 |
+| X13 (E13 F3→F7) | X13 |
+
+## Itens não verificáveis com comando
+
+- **"Nada de PAN persistido"** (decisão 9): verifica-se por inspeção do banco (`tickets` só tem
+  `card_last4`, nunca o número completo). Não é um critério do PRD, mas é uma decisão da spec.
+- **"O resultado do gateway é decidido pela tabela de atraso"** já vem como veredito observável; o que
+  não se prova por comando é a *intenção* de agendar o callback e não um `sleep` interno — inspeção do
+  código do serviço `gateway`.
+- **"A referência é gerada pelo produto"**: inspeção do formato (`cob_…`) na coluna `charge_ref`.

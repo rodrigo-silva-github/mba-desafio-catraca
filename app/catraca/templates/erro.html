@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block titulo %}Não foi possível · Catraca{% endblock %}
+{% block conteudo %}
+  <h1>Não foi possível concluir</h1>
+  <p class="falha">{{ mensagem or 'Tente de novo.' }}</p>
+  <p><a href="javascript:history.back()">Voltar</a></p>
+{% endblock %}

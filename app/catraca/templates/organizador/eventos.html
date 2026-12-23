@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Meus eventos · Catraca{% endblock %}
+
+{# Dono: F1. A lista é só dos eventos DESTE organizador (R13). #}
+{% block conteudo %}
+  <div class="cabecalho-da-secao">
+    <h1>Meus eventos</h1>
+    <a class="botao" href="/organizador/eventos/novo">Novo evento</a>
+  </div>
+
+  {% if not eventos %}
+    <p class="vazio">Você ainda não criou nenhum evento.</p>
+  {% endif %}
+
+  <table class="tabela">
+    <thead>
+      <tr>
+        <th>Evento</th><th>Quando</th><th>Local</th>
+        <th>Lotação</th><th>Preço</th><th>Situação</th><th>Gestão</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for evento in eventos %}
+        <tr>
+          <td>{{ evento.nome }}</td>
+          <td>{{ evento.inicio | data_hora }}</td>
+          <td>{{ evento.local }}</td>
+          <td>{{ evento.lotacao }}</td>
+          <td>{{ evento.preco_centavos | moeda }}</td>
+          <td><span class="selo selo-{{ evento.status }}">{{ rotulo_do_evento[evento.status] }}</span></td>
+          <td><a href="/organizador/eventos/{{ evento.id }}">abrir</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

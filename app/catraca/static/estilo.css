@@ -1,0 +1,80 @@
+/* Catraca — CSS mínimo. Nenhum critério do desafio avalia design; isto existe só
+   para as páginas serem legíveis e os textos exatos (mensagens e rótulos) caberem
+   na tela sem ambiguidade. */
+
+:root {
+  --tinta: #1b1b1f;
+  --papel: #fbfbfd;
+  --linha: #d9d9e3;
+  --suave: #6b6b7b;
+  --azul: #1d4ed8;
+  --verde: #0f7a4a;
+  --vermelho: #b42318;
+  --ambar: #92500e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--tinta);
+  background: var(--papel);
+}
+
+.topo {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 1rem; padding: .85rem 1.5rem; border-bottom: 1px solid var(--linha);
+  background: #fff; flex-wrap: wrap;
+}
+.marca { font-weight: 700; text-decoration: none; color: var(--tinta); letter-spacing: .02em; }
+.topo nav { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.topo nav a { color: var(--azul); text-decoration: none; }
+.quem { color: var(--suave); font-size: .9rem; }
+
+main { max-width: 60rem; margin: 0 auto; padding: 1.5rem; }
+h1 { font-size: 1.5rem; margin-top: 0; }
+h2 { font-size: 1.1rem; }
+
+.bloco { border: 1px solid var(--linha); border-radius: .5rem; padding: 1rem; margin: 1rem 0; background: #fff; }
+.cabecalho-da-secao { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+
+.lista-de-eventos { list-style: none; padding: 0; display: grid; gap: 1rem; }
+.cartao-de-evento { border: 1px solid var(--linha); border-radius: .5rem; padding: 1rem; background: #fff; }
+.dados, .vagas, .endereco, .situacao { color: var(--suave); margin: .25rem 0; }
+
+.formulario { display: grid; gap: .35rem; max-width: 32rem; }
+.formulario label { font-size: .85rem; color: var(--suave); margin-top: .5rem; }
+.formulario-linha { display: flex; gap: .5rem; align-items: flex-end; flex-wrap: wrap; }
+.formulario-linha label { display: block; font-size: .85rem; color: var(--suave); }
+.formulario-linha input { margin-top: .25rem; }
+input { padding: .45rem .6rem; border: 1px solid var(--linha); border-radius: .35rem; font: inherit; }
+button, .botao {
+  padding: .5rem .9rem; border: 1px solid var(--azul); border-radius: .35rem;
+  background: var(--azul); color: #fff; font: inherit; cursor: pointer; text-decoration: none;
+  display: inline-block;
+}
+button.perigo { background: var(--vermelho); border-color: var(--vermelho); }
+button.link { background: none; border: none; color: var(--azul); padding: 0; text-decoration: underline; }
+.embutido { display: inline; }
+
+.tabela { width: 100%; border-collapse: collapse; background: #fff; }
+.tabela th, .tabela td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--linha); }
+.tabela th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+.codigo { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; letter-spacing: .06em; }
+
+.numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 0; }
+.numeros dt { font-size: .8rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; }
+.numeros dd { margin: .1rem 0 0; font-size: 1.35rem; font-weight: 700; }
+
+.selo { padding: .12rem .5rem; border-radius: 999px; font-size: .8rem; border: 1px solid var(--linha); }
+.selo-draft, .selo-pending { color: var(--ambar); border-color: var(--ambar); }
+.selo-published, .selo-confirmed { color: var(--verde); border-color: var(--verde); }
+.selo-cancelled, .selo-declined, .selo-refunded { color: var(--vermelho); border-color: var(--vermelho); }
+
+.esgotado { color: var(--vermelho); font-weight: 700; }
+.aviso { background: #eef6ff; border: 1px solid var(--azul); padding: .5rem .75rem; border-radius: .35rem; }
+.falha { background: #fdecec; border: 1px solid var(--vermelho); color: var(--vermelho); padding: .5rem .75rem; border-radius: .35rem; }
+.mensagem { background: #fff8e6; border: 1px solid var(--ambar); color: var(--ambar); padding: .5rem .75rem; border-radius: .35rem; font-weight: 600; }
+.bloqueado, .nota, .vazio { color: var(--suave); }
+.rodape { border-top: 1px solid var(--linha); padding: 1rem 1.5rem; color: var(--suave); font-size: .85rem; }

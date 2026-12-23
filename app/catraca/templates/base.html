@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Catraca{% endblock %}</title>
+  <link rel="stylesheet" href="/estatico/estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <a class="marca" href="/">Catraca</a>
+    <nav>
+      <a href="/">Vitrine</a>
+      {% if usuario and usuario.e_organizador %}<a href="/organizador/eventos">Meus eventos</a>{% endif %}
+      {% if usuario and usuario.e_participante %}<a href="/meus-ingressos">Meus ingressos</a>{% endif %}
+      {% if usuario %}
+        <span class="quem">{{ usuario.nome }}</span>
+        <form method="post" action="/sair" class="embutido"><button class="link" type="submit">Sair</button></form>
+      {% else %}
+        <a href="/entrar">Entrar</a>
+        <a href="/criar-conta">Criar conta</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main>
+    {% if recado %}<p class="aviso">{{ recado }}</p>{% endif %}
+    {% if erro %}<p class="falha">{{ erro }}</p>{% endif %}
+    {% block conteudo %}{% endblock %}
+  </main>
+
+  <footer class="rodape">Catraca · MVP do desafio · pagamento em modo simulado</footer>
+</body>
+</html>

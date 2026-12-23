@@ -1,0 +1,108 @@
+# Catraca — ambiente do desafio.
+#
+# Um comando sobe tudo, a partir de um clone limpo, sem nenhum outro passo:
+#
+#   docker compose up -d --build --wait        (ou ./scripts/up.sh)
+#
+# Nada aqui exige arquivo .env: todos os valores têm padrão embutido. O gateway de
+# pagamento é o simulado deste repositório (serviço `gateway`), e o modo padrão não
+# usa nenhuma chave real.
+#
+# Os nomes de projeto e de porta são parametrizáveis para que o comando de gates
+# rode um ambiente isolado em modo rápido sem atropelar o ambiente normal que o
+# avaliador estiver usando.
+
+name: catraca
+
+services:
+  # Banco do produto. É ele que garante R07 sob concorrência: a compra trava a
+  # linha do evento (SELECT ... FOR UPDATE) dentro de uma transação. Ver ADR 0002.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: catraca
+      POSTGRES_PASSWORD: catraca
+      POSTGRES_DB: catraca
+      TZ: UTC
+    volumes:
+      - dados-catraca:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catraca -d catraca"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Gateway de pagamento simulado. Decide pelo final do cartão e responde por
+  # callback, depois do atraso. Ver ADR 0003.
+  gateway:
+    build: ./gateway
+    image: catraca-gateway
+    environment:
+      GATEWAY_SPEED: ${GATEWAY_SPEED:-normal}
+      GATEWAY_PORTA: "8099"
+      TZ: UTC
+    volumes:
+      - ./gateway/gateway:/srv/gateway:ro
+    ports:
+      - "${GATEWAY_PORTA:-8099}:8099"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8099/saude')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # O produto: vitrine, área do organizador e API de parceiros no mesmo processo.
+  # $WEB e $API são o mesmo endereço; a API de parceiros vive sob /api/partner.
+  app:
+    build: ./app
+    image: catraca-app
+    environment:
+      DATABASE_URL: postgresql://catraca:catraca@db:5432/catraca
+      GATEWAY_URL: http://gateway:8099
+      PARTNER_API_KEY: ${PARTNER_API_KEY:-catraca-parceiro-local}
+      URL_PUBLICA: http://app:8000
+      CATRACA_SEMEAR: ${CATRACA_SEMEAR:-1}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      # O código roda do checkout (montado), então o ambiente que sobe é o código
+      # que está na branch — e as ondas paralelas em worktrees sobem barato, porque
+      # só as dependências vivem na imagem.
+      - ./app:/srv/app:ro
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/saude')"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Suíte de testes: sobe sob demanda (profile) e não entra no `up` normal.
+  testes:
+    profiles: ["testes"]
+    build: ./tests
+    image: catraca-testes
+    working_dir: /testes
+    environment:
+      BASE_URL: http://app:8000
+      API_URL: http://app:8000
+      PARTNER_API_KEY: ${PARTNER_API_KEY:-catraca-parceiro-local}
+      GATEWAY_URL: http://gateway:8099
+      DATABASE_URL: postgresql://catraca:catraca@db:5432/catraca
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./tests:/testes
+      - ./app:/srv/app:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["pytest", "-q", "-p", "no:cacheprovider", "/testes"]
+
+volumes:
+  dados-catraca:

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Vitrine · Catraca{% endblock %}
+
+{# Dono: F1 (a listagem de R02). O bloco de compra dentro de cada evento é de F4. #}
+{% block conteudo %}
+  <h1>Eventos à venda</h1>
+
+  {% if not eventos %}
+    <p class="vazio">Nenhum evento publicado no momento.</p>
+  {% endif %}
+
+  <ul class="lista-de-eventos">
+    {% for evento in eventos %}
+      <li class="cartao-de-evento">
+        <h2>{{ evento.nome }}</h2>
+        <p class="dados">
+          {{ evento.inicio | data_hora }} · {{ evento.local }} · {{ evento.preco_centavos | moeda }}
+        </p>
+        <p class="vagas">{{ disponibilidade[evento.id] }} de {{ evento.lotacao }} vagas disponíveis</p>
+        {% include "compra/_compra.html" %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock %}

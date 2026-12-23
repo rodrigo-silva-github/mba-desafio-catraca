@@ -1,0 +1,15 @@
+{# Dono: F4. O controle de compra na vitrine — inclui o rótulo "Ingressos esgotados"
+   de R07. F1 inclui este arquivo e nunca o edita. #}
+{% set vagas = disponibilidade[evento.id] %}
+{% if vagas <= 0 %}
+  <p class="esgotado">Ingressos esgotados</p>
+{% elif usuario and usuario.e_participante %}
+  <form method="post" action="/eventos/{{ evento.id }}/compras" class="compra">
+    <label for="cartao-{{ evento.id }}">Cartão (16 dígitos)</label>
+    <input id="cartao-{{ evento.id }}" name="cartao" inputmode="numeric" autocomplete="off"
+           maxlength="16" placeholder="4000000000000001" required>
+    <button type="submit">Comprar ingresso</button>
+  </form>
+{% else %}
+  <p class="entrar-para-comprar"><a href="/entrar">Entre</a> como participante para comprar.</p>
+{% endif %}

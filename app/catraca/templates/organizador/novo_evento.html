@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block titulo %}Novo evento · Catraca{% endblock %}
+
+{# Dono: F1. Todo evento nasce rascunho (R02), então aqui não existe "publicar". #}
+{% block conteudo %}
+  <h1>Novo evento</h1>
+
+  <form method="post" action="/organizador/eventos" class="formulario">
+    <label for="nome">Nome</label>
+    <input id="nome" name="nome" value="{{ evento.nome if evento else '' }}" required>
+
+    <label for="inicio">Data e hora de início (precisa estar no futuro)</label>
+    <input id="inicio" name="inicio" type="datetime-local" required>
+
+    <label for="local">Local</label>
+    <input id="local" name="local" required>
+
+    <label for="lotacao">Lotação (mínimo 1)</label>
+    <input id="lotacao" name="lotacao" type="number" min="1" step="1" required>
+
+    <label for="preco">Preço em reais (maior que zero)</label>
+    <input id="preco" name="preco" placeholder="100,00" required>
+
+    <button type="submit">Criar evento</button>
+  </form>
+{% endblock %}

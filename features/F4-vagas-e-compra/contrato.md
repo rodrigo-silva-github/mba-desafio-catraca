@@ -1,0 +1,283 @@
+# Contrato — F4 Vagas, compra na vitrine e Meus ingressos
+
+- **Onda:** 2
+- **Provê:** o inventário transacional de vagas (`compra.inventario`: `vagas_ocupadas`,
+  `vagas_disponiveis`, `abrir_compra`), a vitrine com a compra do participante e "Meus ingressos".
+- **Consome:** Evento e seus `status`/`price_cents`/`capacity` de **F1**; sessão do participante de
+  **F2**; o resultado do pagamento de **F3**.
+- **Relações cobertas:** E02, E03, E04, E05, E07, E09, E12, E16 (itens X02, X03, X04, X05, X07, X09,
+  X12, X16 abaixo).
+
+## Pré-requisitos de ambiente
+
+1. Subir tudo (produto + banco + gateway) com a seed:
+   ```
+   ./scripts/up.sh
+   ```
+2. Endereços e credenciais:
+   ```
+   WEB=http://localhost:8000
+   API=http://localhost:8000
+   KEY=<chave de parceiro do README>            # padrão: catraca-parceiro-local
+   ORG_A_EMAIL=<organizador A do README>; ORG_A_SENHA=<senha A do README>
+   ORG_B_EMAIL=<organizador B do README>; ORG_B_SENHA=<senha B do README>
+   PART_EMAIL=<participante do README>;   PART_SENHA=<senha do participante do README>
+   curl -s -c /tmp/orgA.txt -b /tmp/orgA.txt -X POST "$WEB/sessao" \
+     --data-urlencode "email=$ORG_A_EMAIL" --data-urlencode "senha=$ORG_A_SENHA" -o /dev/null
+   curl -s -c /tmp/part.txt -b /tmp/part.txt -X POST "$WEB/sessao" \
+     --data-urlencode "email=$PART_EMAIL" --data-urlencode "senha=$PART_SENHA" -o /dev/null
+   ```
+3. Helpers usados nos itens:
+   ```
+   psql_catraca() { docker compose exec -T db psql -U catraca -d catraca -c "$1"; }
+   novo_evento() {  # $1=lotacao $2=preco $3=nome ; usa o organizador A; imprime o id
+     local loc id
+     loc=$(curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos" \
+       --data-urlencode "nome=$3" --data-urlencode "inicio=2027-06-01T20:00" \
+       --data-urlencode "local=Bar" --data-urlencode "lotacao=$1" --data-urlencode "preco=$2" \
+       -o /dev/null -w '%{redirect_url}')
+     id=$(echo "$loc" | grep -o 'evt_[A-Za-z0-9]*' | head -1)
+     curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$id/publicar" -o /dev/null
+     echo "$id"
+   }
+   compra_api() {  # $1=evento $2=cartao -> ticketId
+     curl -s -X POST "$API/api/partner/events/$1/purchases" -H "X-Api-Key: $KEY" \
+       -H 'Content-Type: application/json' \
+       -d "{\"buyerEmail\":\"t@example.com\",\"cardNumber\":\"$2\"}" | jq -r .ticketId
+   }
+   status_ticket() { curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$1" | jq -r .status; }
+   vagas_livres() {  # $1=evento
+     curl -s -H "X-Api-Key: $KEY" "$API/api/partner/events" | jq -r '.[]|select(.id=="'$1'")|.availableSeats'; }
+   ```
+4. Gates (fecham a feature):
+   ```
+   ./scripts/gates.sh
+   ```
+
+## Itens verificáveis
+
+### F4-C1 — Compra na vitrine nasce `pending`, ocupa vaga e aparece em "Meus ingressos"
+- **Comando / efeito observável:**
+  ```
+  E1=$(novo_evento 2 100.00 "Jazz no Porão")
+  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E1/comprar" \
+    --data-urlencode 'cartao=4000000000000003' -o /dev/null -w '%{http_code} %{redirect_url}\n'   # 302 /meus-ingressos
+  psql_catraca "select id,code,status,price_cents from tickets where event_id='$E1';"
+  curl -s -b /tmp/part.txt "$WEB/meus-ingressos" | grep -Eo 'Jazz no Porão|Pendente|[A-Z0-9]{8}' | sort -u
+  ```
+- **Esperado:** compra aceita (`302` para `/meus-ingressos`, por isso `0003` — não confirma nos primeiros
+  segundos); o ingresso no banco tem `status=pending`, código de 8 caracteres e a vaga ocupada; "Meus
+  ingressos" mostra o nome do evento, o rótulo `Pendente` e o mesmo código. (R05, R06, R09)
+- **Evidência a arquivar:** o código HTTP, a linha do banco e o trecho da página.
+
+### F4-C2 — Pendente ocupa; recusa libera; aprovação mantém
+- **Comando / efeito observável:** (o resultado do gateway é verificado na **onda 2**, com F3)
+  ```
+  E2=$(novo_evento 1 10.00 "Vaga Unica")
+  T=$(compra_api $E2 4000000000000002)                     # recusa em 2-5 s
+  sleep 6
+  echo "$(status_ticket $T)"                               # declined
+  psql_catraca "select count(*) from tickets where event_id='$E2' and status in ('pending','confirmed');"  # 0
+  T2=$(compra_api $E2 4000000000000001); sleep 6; echo "$(status_ticket $T2)"   # confirmed
+  psql_catraca "select count(*) from tickets where event_id='$E2' and status in ('pending','confirmed');"  # 1
+  ```
+- **Esperado:** após a recusa as vagas ocupadas voltam a `0` (a vaga libera); após a aprovação ficam `1`
+  (a vaga é mantida). (R05, R06, R08)
+- **Evidência a arquivar:** os dois status e as duas contagens.
+
+### F4-C3 — Evento esgotado exibe "Ingressos esgotados" na vitrine
+- **Comando / efeito observável:**
+  ```
+  E3=$(novo_evento 1 10.00 "Ultima Vaga")
+  T=$(compra_api $E3 4000000000000001); sleep 6                        # ocupa a única vaga
+  curl -s "$WEB/" | grep -c 'Ingressos esgotados'                      # ≥1
+  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E3/comprar" \
+    --data-urlencode 'cartao=4000000000000001' -o /dev/null -w '%{http_code}\n'   # 409
+  ```
+- **Esperado:** a vitrine traz `Ingressos esgotados` para o evento lotado e a tentativa de compra recebe
+  `409`. (R07)
+- **Evidência a arquivar:** a contagem e o código HTTP.
+
+### F4-C4 — 30 compras simultâneas num evento de lotação 5: exatamente 5 sucessos e 25 recusas
+- **Comando / efeito observável:** (prova da **onda 2** — rajada no serviço de inventário; a repetição
+  pela API com códigos `202`/`409` é o item X07/F5, onda 3)
+  ```
+  pytest tests/test_concorrencia.py -q     # 3 rodadas, cada uma num evento novo de lotação 5:
+                                           # 30 compras concorrentes -> 5 sucessos e 25 Esgotado,
+                                           # e o banco nunca passa de 5 ocupadas
+  # versão manual da rajada, pela API (onda 3):
+  E4=$(novo_evento 5 10.00 "Carga")
+  seq 30 | xargs -P 30 -I{} curl -s -o /dev/null -w "%{http_code}\n" \
+    -X POST "$API/api/partner/events/$E4/purchases" -H "X-Api-Key: $KEY" \
+    -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"carga{}@example.com","cardNumber":"4000000000000001"}' | sort | uniq -c
+  psql_catraca "select count(*) from tickets where event_id='$E4' and status in ('pending','confirmed');"  # 5
+  ```
+- **Esperado:** a rajada produz exatamente `5` respostas `202` e `25` respostas `409` (a contagem no
+  banco fica `5`); repetida em evento novo, o mesmo resultado. As vagas ocupadas nunca passam da lotação.
+  (R05, R07)
+- **Evidência a arquivar:** a saída do `uniq -c` (5×202, 25×409), a contagem no banco e o relatório do
+  pytest (3 rodadas verdes).
+
+### F4-C5 — Evento cancelado tem `vagas_disponiveis = 0`
+- **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
+  ```
+  E5=$(novo_evento 5 10.00 "Vai Cancelar")
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E5/cancelar" -o /dev/null
+  psql_catraca "select status from events where id='$E5';"                 # cancelled
+  psql_catraca "select greatest(0, capacity - (select count(*) from tickets t where t.event_id='$E5' and t.status in ('pending','confirmed'))) from events where id='$E5';"
+  ```
+- **Esperado:** para evento `cancelled`, `vagas_disponiveis` é `0` (não a conta de lotação). Depende de
+  F7 (onda 4). (R05, R11)
+- **Evidência a arquivar:** o status e a disponibilidade `0`.
+
+### F4-C6 — O preço gravado no ingresso é o vigente no momento da compra
+- **Comando / efeito observável:**
+  ```
+  E6=$(novo_evento 5 100.00 "Preco Vigente")
+  compra_api $E6 4000000000000001 >/dev/null                      # grava 10000
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E6/editar" \
+    --data-urlencode 'nome=Preco Vigente' --data-urlencode 'inicio=2027-06-01T20:00' \
+    --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=150.00' -o /dev/null
+  compra_api $E6 4000000000000001 >/dev/null                      # grava 15000
+  psql_catraca "select price_cents from tickets where event_id='$E6' order by created_at;"
+  ```
+- **Esperado:** a primeira compra grava `10000` e a segunda `15000` — a mudança de preço não reescreve a
+  compra anterior. (R03)
+- **Evidência a arquivar:** a lista de `price_cents`.
+
+### X02 — E02 F1→F4 (publicar torna comprável com o preço/lotação cadastrados)
+- **Comando / efeito observável:**
+  ```
+  E7=$(novo_evento 2 100.00 "Jazz X02")
+  vagas_livres $E7                                                # 2
+  T=$(compra_api $E7 4000000000000001)
+  psql_catraca "select price_cents from tickets where id='$T';"   # 10000
+  ```
+- **Esperado:** o evento publicado aparece com `availableSeats` = lotação e `priceCents` = cadastro; a
+  primeira compra grava exatamente esse preço. (R02, R03, R06)
+- **Evidência a arquivar:** `availableSeats`, o `price_cents` da compra.
+
+### X03 — E03 F2→F4 (ingresso aparece em "Meus ingressos" só do comprador)
+- **Comando / efeito observável:**
+  ```
+  E8=$(novo_evento 3 10.00 "Jazz X03")
+  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E8/comprar" --data-urlencode 'cartao=4000000000000001' -o /dev/null
+  curl -s -b /tmp/part.txt "$WEB/meus-ingressos" | grep -c 'Jazz X03'                  # ≥1
+  # outro participante:
+  curl -s -c /tmp/outro.txt -X POST "$WEB/contas" \
+    --data-urlencode 'nome=Zoe' --data-urlencode 'email=zoe@example.com' --data-urlencode 'senha=x1234567' -o /dev/null
+  curl -s -b /tmp/outro.txt "$WEB/meus-ingressos" | grep -c 'Jazz X03'                  # 0
+  ```
+- **Esperado:** o ingresso aparece para quem comprou e **não** para outro participante. (R09)
+- **Evidência a arquivar:** as duas contagens.
+
+### X04 — E04 F4→F3 (gateway recebe a solicitação logo após a compra)
+- **Comando / efeito observável:**
+  ```
+  E9=$(novo_evento 5 10.00 "Jazz X04")
+  T=$(compra_api $E9 4000000000000003)                            # callback lento: ainda pending
+  psql_catraca "select status,charge_ref from tickets where id='$T';"
+  ```
+- **Esperado:** logo após a compra o ingresso está `pending` e `charge_ref` **não é nulo** (o produto
+  obteve a referência do gateway, provando que ele foi acionado). (R06)
+- **Evidência a arquivar:** a linha do banco.
+
+### X05 — E05 F3→F4 (aprovado vira `confirmed` em até 5 s e conta em Confirmados)
+- **Comando / efeito observável:** (status na **onda 2**; a parte do painel, na **onda 4**)
+  ```
+  E10=$(novo_evento 5 100.00 "Jazz X05"); T=$(compra_api $E10 4000000000000001)
+  sleep 5; status_ticket $T                                                     # confirmed
+  psql_catraca "select count(*) from tickets where event_id='$E10' and status='confirmed';"   # 1
+  # (painel — onda 4): curl -s -b /tmp/orgA.txt "$WEB/eventos/$E10/gestao" | grep -i 'confirmados'
+  ```
+- **Esperado:** com o final `0001`, o ingresso sai de `pending` para `confirmed` em até 5 s e conta em
+  Confirmados. (R08, R12)
+- **Evidência a arquivar:** o status e a contagem.
+
+### X07 — E07 F4→F5 (compra pela API consome uma vaga)
+- **Comando / efeito observável:** (verificável a partir da **onda 3**, depois do merge de F5)
+  ```
+  E11=$(novo_evento 3 10.00 "Jazz X07"); echo "antes: $(vagas_livres $E11)"        # 3
+  compra_api $E11 4000000000000001 >/dev/null
+  echo "depois: $(vagas_livres $E11)"                                              # 2
+  ```
+- **Esperado:** a listagem seguinte do mesmo evento tem `availableSeats` uma unidade menor. Depende de
+  F5 (onda 3). (R05, R06)
+- **Evidência a arquivar:** as duas leituras de `availableSeats`.
+
+### X09 — E09 F4→F6 (o código de "Meus ingressos" é o que o check-in aceita; não vale em outro evento)
+- **Comando / efeito observável:** (verificável a partir da **onda 3**, depois do merge de F6)
+  ```
+  E12=$(novo_evento 3 10.00 "Jazz X09")
+  curl -s -b /tmp/part.txt -X POST "$WEB/eventos/$E12/comprar" --data-urlencode 'cartao=4000000000000001' -o /dev/null
+  sleep 6
+  C=$(psql_catraca "select code from tickets where event_id='$E12' order by created_at desc limit 1;" | ...)  # extraia o código
+  EB=$(novo_evento 3 10.00 "Outro Evento")
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E12/check-in" --data-urlencode "codigo=$C"   # Entrada liberada
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$EB/check-in" --data-urlencode "codigo=$C"    # Ingresso inválido para este evento
+  ```
+- **Esperado:** o mesmo código exibido em "Meus ingressos" libera a entrada no evento dele e é recusado no
+  check-in de outro evento. Depende de F6 (onda 3). (R09, R10)
+- **Evidência a arquivar:** as duas mensagens do check-in.
+
+### X12 — E12 F4→F7 (o cancelamento transiciona exatamente os ingressos que F4 criou)
+- **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
+  ```
+  E13=$(novo_evento 5 10.00 "Jazz X12")
+  A=$(compra_api $E13 4000000000000001); sleep 6      # confirmed
+  B=$(compra_api $E13 4000000000000004)               # pending (callback lento/recusa)
+  D=$(compra_api $E13 4000000000000002); sleep 6      # declined
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E13/cancelar" -o /dev/null
+  sleep 11
+  for T in $A $B $D; do echo "$T -> $(status_ticket $T)"; done   # refunded / cancelled / declined
+  ```
+- **Esperado:** `confirmed → refunded`, `pending → cancelled`, `declined` **não muda**. Depende de F7
+  (onda 4). (R11)
+- **Evidência a arquivar:** os três status.
+
+### X16 — E16 F4→F8 (Confirmados 3 e Receita R$ 350,00 após três compras confirmadas)
+- **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F8)
+  ```
+  E14=$(novo_evento 5 100.00 "Jazz X16")
+  for i in 1 2; do compra_api $E14 4000000000000001 >/dev/null; done     # 2 x R$ 100,00
+  curl -s -b /tmp/orgA.txt -X POST "$WEB/eventos/$E14/editar" \
+    --data-urlencode 'nome=Jazz X16' --data-urlencode 'inicio=2027-06-01T20:00' \
+    --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=150.00' -o /dev/null
+  compra_api $E14 4000000000000001 >/dev/null                            # R$ 150,00 (preço novo)
+  sleep 6
+  curl -s -b /tmp/orgA.txt "$WEB/eventos/$E14/gestao" | grep -Ei 'confirmados|receita'
+  ```
+- **Esperado:** o painel mostra Confirmados `3` e Receita `R$ 350,00` (100+100+150, preço vigente por
+  compra). Depende de F8 (onda 4). (R03, R12)
+- **Evidência a arquivar:** o trecho do painel.
+
+## Mapa critério → item
+
+| Critério (PRD) | Item(ns) do contrato |
+|---|---|
+| F4-C1 | F4-C1 |
+| F4-C2 | F4-C2 |
+| F4-C3 | F4-C3 |
+| F4-C4 | F4-C4 |
+| F4-C5 | F4-C5 |
+| F4-C6 | F4-C6 |
+| X02 (E02 F1→F4) | X02 |
+| X03 (E03 F2→F4) | X03 |
+| X04 (E04 F4→F3) | X04 |
+| X05 (E05 F3→F4) | X05 |
+| X07 (E07 F4→F5) | X07 |
+| X09 (E09 F4→F6) | X09 |
+| X12 (E12 F4→F7) | X12 |
+| X16 (E16 F4→F8) | X16 |
+
+## Itens não verificáveis com comando
+
+- **"A vaga é liberada no exato instante da recusa"** não tem comando direto: observa-se pela contagem
+  derivada antes/depois; não existe um evento "vaga liberada" separado.
+- **"Um ingresso por compra"** (R06) verifica-se por inspeção: cada `POST` cria exatamente uma linha em
+  `tickets`; não há campo de quantidade para variar.
+- **"Compras da API não têm conta de participante"** prova-se por inspeção (`tickets.comprador_id` nulo
+  nas compras com `X-Api-Key`), não por comando HTTP.
+- **O lock `SELECT … FOR UPDATE` na linha do evento** é a causa da garantia de F4-C4, mas o que se
+  observa por comando é o **efeito** (5 sucessos / 25 recusas); a causa exige ler `inventario.py`.

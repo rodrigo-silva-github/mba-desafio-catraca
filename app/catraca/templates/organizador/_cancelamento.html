@@ -1,0 +1,16 @@
+{# Dono: F7. Bloco de cancelamento (R11) na página de gestão. F1 inclui este arquivo
+   e nunca o edita. Só aparece em evento publicado: cancelar é irreversível e só faz
+   sentido a partir de um evento à venda. #}
+{% if evento.status == 'published' %}
+  <section class="bloco cancelamento">
+    <h2>Cancelar evento</h2>
+    <p class="nota">
+      O cancelamento é irreversível: os ingressos confirmados viram estornados e os
+      pendentes viram cancelados. O evento sai da vitrine e da API.
+    </p>
+    <form method="post" action="/organizador/eventos/{{ evento.id }}/cancelar"
+          onsubmit="return confirm('Cancelar o evento? Não tem volta.');">
+      <button type="submit" class="perigo">Cancelar evento</button>
+    </form>
+  </section>
+{% endif %}

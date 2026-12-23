@@ -1,0 +1,21 @@
+# Ambiente local do desafio
+.env
+
+# Arquivo de contexto local (enunciado colado), não versionado
+desafio
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Worktrees das ondas paralelas
+.worktrees/
+
+# Node (scripts do harness)
+node_modules/
+
+# Evidências grandes geradas em execução
+/docs/evidencias/*.tmp

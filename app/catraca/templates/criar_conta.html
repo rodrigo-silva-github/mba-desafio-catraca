@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titulo %}Criar conta · Catraca{% endblock %}
+
+{# Dono: F2. Só participante: não existe cadastro de organizador (fora de escopo). #}
+{% block conteudo %}
+  <h1>Criar conta de participante</h1>
+  <form method="post" action="/criar-conta" class="formulario">
+    <label for="nome">Nome</label>
+    <input id="nome" name="nome" value="{{ nome or '' }}" required>
+
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" value="{{ email or '' }}" required>
+
+    <label for="senha">Senha</label>
+    <input id="senha" name="senha" type="password" required>
+
+    <button type="submit">Criar conta</button>
+  </form>
+  <p class="rodape-do-formulario">Já tem conta? <a href="/entrar">Entrar</a>.</p>
+{% endblock %}

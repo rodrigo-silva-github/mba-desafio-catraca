@@ -1,0 +1,22 @@
+{# Dono: F6. Bloco do check-in (R10) na página de gestão. F1 inclui este arquivo e
+   nunca o edita.
+
+   Em evento cancelado o campo sai de cena e a mensagem "Evento cancelado" fica no
+   lugar dele — uma das duas formas que R10 admite. #}
+<section class="bloco check-in">
+  <h2>Check-in</h2>
+
+  {% if evento.status == 'cancelled' %}
+    <p class="mensagem">Evento cancelado</p>
+  {% else %}
+    <form method="post" action="/organizador/eventos/{{ evento.id }}/check-in" class="formulario-linha">
+      <label for="codigo">Código do ingresso</label>
+      <input id="codigo" name="codigo" maxlength="8" autocomplete="off" required>
+      <button type="submit">Fazer check-in</button>
+    </form>
+  {% endif %}
+
+  {% if mensagem_de_checkin %}
+    <p class="mensagem" data-resultado-checkin>{{ mensagem_de_checkin }}</p>
+  {% endif %}
+</section>
