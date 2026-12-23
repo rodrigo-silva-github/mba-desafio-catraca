@@ -44,35 +44,44 @@
 
 ## Estado de partida
 
-A **seed cria só os usuários** — nenhum evento. Os ids que os itens usam são criados aqui, com o
-cookie de A (pré-requisito 3) e pela mesma rota que o F1-C1 exercita:
+A **seed cria só os usuários** — nenhum evento. Quase todos os itens usam o `$E1`, e ele **é criado
+pelo próprio F1-C1** (rascunho, "Jazz no Porão", lotação 2, R$ 100,00) e **publicado pelo F1-C4**.
+Por isso os itens são executados **na ordem do documento**: o C1 cria, o C2 tenta editar, o C3 testa
+o que é recusado, o C4 publica — e daí em diante o `$E1` é o evento publicado que os outros itens
+usam.
+
+**Não crie o `$E1` à mão antes do C1.** Um segundo evento com o mesmo nome faria as contagens do
+próprio C1 (o `grep` da vitrine e o `jq` da API, que esperam `0`) contarem dois, e o C4 receberia
+`400` em vez de `303` — porque já estaria publicado.
+
+Só **dois** ids não saem de nenhum item e precisam ser criados aqui:
 
 ```bash
-# $E1: criado e PUBLICADO — é o evento dos itens de edição, cancelamento, check-in e painel
-E1=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
-      --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
-      --data-urlencode 'local=Porão' --data-urlencode 'lotacao=5' --data-urlencode 'preco=100.00' \
-      -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
-      | sed 's#.*/organizador/eventos/##; s#[/?].*##')
-curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null
-
-# $DRAFT: criado e NÃO publicado (o X06 publica este rascunho)
+# $DRAFT: o rascunho que o X06 publica para vê-lo aparecer na API
 DRAFT=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
       --data-urlencode 'nome=Ensaio em Rascunho' --data-urlencode 'inicio=2027-02-10T20:00' \
       --data-urlencode 'local=Porão' --data-urlencode 'lotacao=5' --data-urlencode 'preco=50.00' \
       -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
       | sed 's#.*/organizador/eventos/##; s#[/?].*##')
 
-echo "E1=$E1 DRAFT=$DRAFT"
+# $DRAFT_CANCEL: o rascunho que o X11 usa para provar que rascunho não se cancela
+DRAFT_CANCEL=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+      --data-urlencode 'nome=Blues em Rascunho' --data-urlencode 'inicio=2027-03-05T20:00' \
+      --data-urlencode 'local=Porão' --data-urlencode 'lotacao=5' --data-urlencode 'preco=50.00' \
+      -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+      | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+
+echo "DRAFT=$DRAFT DRAFT_CANCEL=$DRAFT_CANCEL"
 ```
 
-O `Location` da criação traz `?recado=…` no fim — é o `sed` acima que corta a query. Sem esse corte
-o id fica `evt_XXXX?recado=…` e **todo comando seguinte falha** (publicar dá `405`, o evento "não
-existe"). Vale para qualquer item que crie um evento e use o id depois.
+**Dois rascunhos, não um.** O **X06 publica** o `$DRAFT` — é o que ele demonstra na API — e o **X11
+precisa de um evento que continue em `draft`** para tentar cancelá-lo. Com o mesmo id, o X06 publica
+justamente o que o X11 quer ver em `draft`: os dois se contradizem. Por isso são dois.
 
-**Dois rascunhos, não um.** O **X06 publica** o `$DRAFT` (é o que o item demonstra na API) e o
-**X11 precisa de um evento que continue em `draft`** para tentar cancelá-lo — com o mesmo id os dois
-se contradizem. Crie um rascunho próprio para o X11 (`$DRAFT_CANCEL`) e use-o lá.
+O `Location` da criação traz `?recado=…` no fim — é o `sed` acima que corta a query. Sem o corte o id
+fica `evt_XXXX?recado=…` e **todo comando seguinte falha** (o publicar dá `405`, o evento "não
+existe"). Vale para todo item que crie um evento e use o id depois, inclusive os que criam o seu
+próprio (`$EC`, no X08).
 
 ## Itens verificáveis
 
@@ -234,7 +243,15 @@ se contradizem. Crie um rascunho próprio para o X11 (`$DRAFT_CANCEL`) e use-o l
   evento cancelado depende de F7, onda 4)
   ```
   curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" | grep -Eio 'codigo|check-?in'
-  # em evento cancelado (após F7):
+  # em evento cancelado (após F7): este item cria, publica e cancela o seu próprio ($EC),
+  # porque o $E1 só é cancelado no X11 — mais adiante.
+  EC=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+        --data-urlencode 'nome=Para Cancelar' --data-urlencode 'inicio=2027-04-01T20:00' \
+        --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=10.00' \
+        -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+        | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$EC/publicar" -o /dev/null
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$EC/cancelar" -o /dev/null
   curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$EC" | grep -c 'Evento cancelado'
   ```
 - **Esperado:** a página de gestão contém o formulário de check-in (campo de código); em evento
