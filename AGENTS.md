@@ -71,7 +71,10 @@ o ambiente que já está no ar.
    guardar "quantos já venderam" numa coluna do evento, releia o ADR.
 6. **Nada de chamada a gateway dentro da transação da compra nem dentro da resposta
    HTTP** (ADR 0003). A compra responde primeiro; o pagamento chega por callback.
-7. **Nenhuma senha em claro** em lugar nenhum, inclusive em README e em log.
+7. **Nenhuma senha em claro dentro do produto**: no banco só existe hash (pbkdf2), e
+   senha não vai para log nem para mensagem de erro. A exceção é a seção **Credenciais**
+   do `README.md`, que o entregável exige: as contas da seed são de um ambiente local
+   simulado, e o avaliador precisa delas para entrar.
 8. **Teste automatizado junto com a feature.** Teste contra o ambiente de verdade, pela
    rede do compose — não mock. As fixtures estão em `tests/conftest.py` e os atalhos em
    `tests/apoio.py`.
