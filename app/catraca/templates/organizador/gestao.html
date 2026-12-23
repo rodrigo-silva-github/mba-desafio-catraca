@@ -9,6 +9,18 @@
   <p class="endereco">Página de gestão deste evento · <code>{{ request.url.path }}</code></p>
   <p class="situacao">Situação: <span class="selo selo-{{ evento.status }}">{{ rotulo_do_evento[evento.status] }}</span></p>
 
+  <section class="bloco resumo-do-evento">
+    <h2>Resumo</h2>
+    <dl class="dados-do-evento">
+      <div><dt>Nome</dt><dd data-evento="nome">{{ evento.nome }}</dd></div>
+      <div><dt>Início</dt><dd data-evento="inicio">{{ evento.inicio | data_hora }}</dd></div>
+      <div><dt>Local</dt><dd data-evento="local">{{ evento.local }}</dd></div>
+      <div><dt>Lotação</dt><dd data-evento="lotacao">{{ evento.lotacao }}</dd></div>
+      <div><dt>Preço</dt><dd data-evento="preco">{{ evento.preco_centavos | moeda }}</dd></div>
+      <div><dt>Situação</dt><dd data-evento="status">{{ rotulo_do_evento[evento.status] }}</dd></div>
+    </dl>
+  </section>
+
   {% if evento.status == 'cancelled' %}
     <p class="mensagem">Evento cancelado</p>
   {% endif %}
