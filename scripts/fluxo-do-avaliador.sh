@@ -1,0 +1,419 @@
+#!/usr/bin/env bash
+#
+# Fluxo do avaliador — os passos 1 a 16 do brief, executados de ponta a ponta contra o
+# produto, com a verificação de cada resultado esperado.
+#
+#   WEB=http://localhost:8000 KEY=catraca-parceiro-local ./scripts/fluxo-do-avaliador.sh
+#
+# Os passos 17 (gates, derrubar e subir de novo) e 18 (mapa dos artefatos) são de harness
+# e estão no README. Este script cobre o produto, do jeito que o brief descreve.
+#
+# O script FALHA (sai com 1) se qualquer verificação não bater, e imprime o que se
+# esperava e o que veio. Ele não deixa nada para trás: cria os eventos com nome próprio e
+# usa cookies num diretório temporário privado.
+#
+set -uo pipefail
+
+WEB=${WEB:-http://localhost:8000}
+API="$WEB/api/partner"
+KEY=${KEY:-catraca-parceiro-local}
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+JAR_A="$TMP/orgA.txt"
+JAR_B="$TMP/orgB.txt"
+JAR_P="$TMP/participante.txt"
+JAR_NOVO="$TMP/novo.txt"
+CORPO="$TMP/corpo"
+CABECALHOS="$TMP/cabecalhos"
+
+falhas=0
+passos=0
+
+# ------------------------------------------------------------------ utilidades
+
+titulo() { printf '\n\033[1m=== %s\033[0m\n' "$*"; }
+nota() { printf '    %s\n' "$*"; }
+
+verificar() { # rótulo  esperado  obtido
+  passos=$((passos + 1))
+  if [ "$2" = "$3" ]; then
+    printf '    [ok]    %s: %s\n' "$1" "$3"
+  else
+    printf '    [FALHA] %s: esperado "%s", veio "%s"\n' "$1" "$2" "$3"
+    falhas=$((falhas + 1))
+  fi
+}
+
+verificar_contem() { # rótulo  agulha  texto
+  passos=$((passos + 1))
+  if printf '%s' "$3" | grep -qF -- "$2"; then
+    printf '    [ok]    %s: contém "%s"\n' "$1" "$2"
+  else
+    printf '    [FALHA] %s: NÃO contém "%s"\n' "$1" "$2"
+    falhas=$((falhas + 1))
+  fi
+}
+
+verificar_nao_contem() { # rótulo  agulha  texto
+  passos=$((passos + 1))
+  if printf '%s' "$3" | grep -qF -- "$2"; then
+    printf '    [FALHA] %s: NÃO deveria conter "%s"\n' "$1" "$2"
+    falhas=$((falhas + 1))
+  else
+    printf '    [ok]    %s: não contém "%s"\n' "$1" "$2"
+  fi
+}
+
+com_web() { # jar  curl-args...   (guarda o corpo em $CORPO e os cabeçalhos em $CABECALHOS)
+  local jar=$1
+  shift
+  curl -s -b "$jar" -c "$jar" -D "$CABECALHOS" -o "$CORPO" "$@"
+}
+
+com_web_status() { # jar  curl-args...
+  com_web "$@"
+  printf '%s' "$(grep -m1 '^HTTP/' "$CABECALHOS" | awk '{print $2}')"
+}
+
+localizacao() { grep -i '^location:' "$CABECALHOS" | tr -d '\r' | sed 's/^[Ll]ocation: //'; }
+
+entrar() { # jar  e-mail  senha
+  rm -f "$1"
+  curl -s -c "$1" -o /dev/null -d "email=$2&senha=$3" "$WEB/entrar"
+}
+
+api() { curl -s -H "X-Api-Key: $KEY" "$@"; }
+
+api_post() { # evento  cartao  e-mail  -> status no stdout, corpo em $CORPO
+  curl -s -o "$CORPO" -w '%{http_code}' -X POST "$API/events/$1/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d "{\"buyerEmail\":\"$3\",\"cardNumber\":\"$2\"}"
+}
+
+ticket_id() {
+  local id
+  id=$(grep -o '"ticketId":"[^"]*"' "$CORPO" | head -1 | cut -d'"' -f4)
+  if [ -z "$id" ]; then
+    printf '    [FALHA] a resposta não trouxe ticketId: %s\n' "$(head -c 200 "$CORPO")" >&2
+    falhas=$((falhas + 1))
+  fi
+  printf '%s' "$id"
+}
+
+campo() { grep -o "\"$1\":\"[^\"]*\"" "$CORPO" | head -1 | cut -d'"' -f4; }
+
+status_do_ingresso() { api "$API/tickets/$1" | grep -o '"status":"[^"]*"' | head -1 | cut -d'"' -f4; }
+
+esperar_status() { # ticket  alvo  segundos
+  local limite=$((SECONDS + $3)) atual
+  while [ $SECONDS -lt $limite ]; do
+    atual=$(status_do_ingresso "$1")
+    [ "$atual" = "$2" ] && break
+    sleep 1
+  done
+  printf '%s' "$atual"
+}
+
+painel() { # html  chave
+  printf '%s' "$1" | grep -o "data-painel=\"$2\">[^<]*" | sed 's/.*>//'
+}
+
+criar_evento() { # jar  nome  inicio  local  lotacao  preco  -> id no stdout
+  com_web "$1" -X POST "$WEB/organizador/eventos" \
+    --data-urlencode "nome=$2" --data-urlencode "inicio=$3" \
+    --data-urlencode "local=$4" --data-urlencode "lotacao=$5" \
+    --data-urlencode "preco=$6"
+  # O Location vem com `?recado=...`: a query não faz parte do id.
+  localizacao | sed 's#.*/organizador/eventos/##; s/?.*//'
+}
+
+exigir_id() { # rótulo  id
+  case "$2" in
+    evt_*|tkt_*) printf '%s' "$2" ;;
+    *)
+      printf '    [FALHA] %s: não veio um id válido ("%s")\n' "$1" "$2"
+      falhas=$((falhas + 1))
+      printf '%s' "$2"
+      ;;
+  esac
+}
+
+publicar() { # jar  evento  -> status no stdout
+  com_web "$1" -X POST "$WEB/organizador/eventos/$2/publicar"
+  printf '%s' "$(grep -m1 '^HTTP/' "$CABECALHOS" | awk '{print $2}')"
+}
+
+editar() { # jar  evento  nome  inicio  local  lotacao  preco  -> status no stdout
+  com_web "$1" -X POST "$WEB/organizador/eventos/$2/editar" \
+    --data-urlencode "nome=$3" --data-urlencode "inicio=$4" \
+    --data-urlencode "local=$5" --data-urlencode "lotacao=$6" --data-urlencode "preco=$7"
+  printf '%s' "$(grep -m1 '^HTTP/' "$CABECALHOS" | awk '{print $2}')"
+}
+
+checkin() { # evento  codigo  -> a página de gestão já com a mensagem
+  if [ -z "$2" ]; then
+    printf '    [FALHA] check-in sem código (o código anterior não foi obtido)\n' >&2
+    falhas=$((falhas + 1))
+    return
+  fi
+  com_web "$JAR_A" -X POST "$WEB/organizador/eventos/$1/check-in" --data-urlencode "codigo=$2"
+  local destino url
+  destino=$(localizacao)
+  # O Location vem relativo (`/organizador/...`): sem o esquema e o host o curl não sabe
+  # para onde ir.
+  case "$destino" in
+    http*) url=$destino ;;
+    *) url="$WEB$destino" ;;
+  esac
+  curl -s -b "$JAR_A" "$url"
+}
+
+gestao() { curl -s -b "$1" "$WEB/organizador/eventos/$2"; }
+
+objeto_na_listagem() { # evento  json
+  printf '%s' "$2" | tr '}' '\n' | grep -F "\"id\":\"$1\"" | head -1
+}
+
+available_seats() { objeto_na_listagem "$1" "$2" | grep -o '"availableSeats":[0-9]*' | cut -d: -f2; }
+
+# ------------------------------------------------------------------ passo 1
+
+titulo "Passo 1 — o produto responde em \$WEB, com a seed carregada"
+verificar "GET /saude" "200" \
+  "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/saude")"
+verificar "a vitrine responde" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/")"
+
+# ------------------------------------------------------------------ passo 2
+
+titulo "Passo 2 — A cria E1 (lotação 2, R\$ 100,00) sem publicar; fica fora da vitrine e da API"
+entrar "$JAR_A" ana.organizadora@catraca.dev organizador123
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+E1=$(criar_evento "$JAR_A" "E1 - Jazz no Porão" "$MES_QUE_VEM" "Bar do Zé" 2 "100,00")
+nota "E1 = $E1"
+verificar_contem "E1 nasce em rascunho" "Rascunho" "$(gestao "$JAR_A" "$E1")"
+verificar_nao_contem "a vitrine deslogada não mostra E1" "E1 - Jazz no Porão" "$(curl -s "$WEB/")"
+verificar_nao_contem "a listagem da API não mostra E1" "$E1" "$(api "$API/events")"
+
+# ------------------------------------------------------------------ passo 3
+
+titulo "Passo 3 — criar evento com a data de ontem é rejeitado"
+ONTEM=$(date -d "-1 day" +%Y-%m-%dT20:00)
+status=$(com_web_status "$JAR_A" -X POST "$WEB/organizador/eventos" \
+  --data-urlencode "nome=Evento do Passado" --data-urlencode "inicio=$ONTEM" \
+  --data-urlencode "local=Bar" --data-urlencode "lotacao=10" --data-urlencode "preco=10,00")
+verificar "criação com data no passado" "400" "$status"
+verificar_nao_contem "o evento do passado não foi criado" "Evento do Passado" \
+  "$(curl -s -b "$JAR_A" "$WEB/organizador/eventos")"
+
+# ------------------------------------------------------------------ passo 4
+
+titulo "Passo 4 — publicar E1: aparece na vitrine e na API com availableSeats 2 e priceCents 10000"
+verificar "publicar" "303" "$(publicar "$JAR_A" "$E1")"
+verificar_contem "a vitrine mostra E1" "E1 - Jazz no Porão" "$(curl -s "$WEB/")"
+LISTA=$(api "$API/events")
+verificar "availableSeats" "2" "$(available_seats "$E1" "$LISTA")"
+verificar "priceCents" "10000" \
+  "$(objeto_na_listagem "$E1" "$LISTA" | grep -o '"priceCents":[0-9]*' | cut -d: -f2)"
+
+# ------------------------------------------------------------------ passo 5
+
+titulo "Passo 5 — participante novo compra E1 na vitrine com o cartão 4000000000000001"
+EMAIL_NOVO="avaliador-$(date +%s)@example.com"
+curl -s -c "$JAR_NOVO" -o /dev/null -X POST "$WEB/criar-conta" \
+  --data-urlencode "nome=Avaliador" --data-urlencode "email=$EMAIL_NOVO" \
+  --data-urlencode "senha=senha12345"
+status=$(com_web_status "$JAR_NOVO" -X POST "$WEB/eventos/$E1/compras" \
+  --data-urlencode "cartao=4000000000000001")
+verificar "compra na vitrine" "303" "$status"
+MEUS=$(curl -s -b "$JAR_NOVO" "$WEB/meus-ingressos")
+C1=$(printf '%s' "$MEUS" | grep -o 'class="codigo">[A-Z0-9]*' | head -1 | sed 's/.*>//')
+nota "C1 = $C1"
+verificar_contem "o ingresso aparece em Meus ingressos" "E1 - Jazz no Porão" "$MEUS"
+verificar_contem "com o status Pendente" "Pendente" "$MEUS"
+sleep 6
+MEUS=$(curl -s -b "$JAR_NOVO" "$WEB/meus-ingressos")
+verificar_contem "e confirmado em até 5 s" "Confirmado" "$MEUS"
+
+# ------------------------------------------------------------------ passo 6
+
+titulo "Passo 6 — compra de E1 pela API com o cartão 4000000000000004 (recusa lenta)"
+verificar "resposta da compra" "202" "$(api_post "$E1" 4000000000000004 t2@example.com)"
+T2=$(ticket_id)
+verificar "a resposta traz status pending" "pending" "$(campo status)"
+verificar "T2 ocupa vaga: availableSeats" "0" "$(available_seats "$E1" "$(api "$API/events")")"
+nota "T2 = $T2"
+INICIO_T2=$SECONDS
+
+# ------------------------------------------------------------------ passo 7
+
+titulo "Passo 7 — sem vaga: a API responde 409 sold_out e a vitrine diz Ingressos esgotados"
+verificar "compra sem vaga pela API" "409" "$(api_post "$E1" 4000000000000001 t3@example.com)"
+verificar "código de erro" "sold_out" "$(campo error)"
+verificar_contem "a vitrine do participante" "Ingressos esgotados" \
+  "$(curl -s -b "$JAR_NOVO" "$WEB/")"
+
+# ------------------------------------------------------------------ passo 8
+
+titulo "Passo 8 — a recusa tardia libera a vaga"
+nota "esperando 45 s desde a compra de T2 (o 0004 responde entre 30 e 40 s)..."
+while [ $((SECONDS - INICIO_T2)) -lt 45 ]; do sleep 3; done
+verificar "T2 depois da resposta do gateway" "declined" "$(status_do_ingresso "$T2")"
+verificar "availableSeats volta a 1" "1" "$(available_seats "$E1" "$(api "$API/events")")"
+verificar "compra com o cartão 0001 (T3)" "202" "$(api_post "$E1" 4000000000000001 t4@example.com)"
+T3=$(ticket_id)
+verificar "T3 confirmado em até 5 s" "confirmed" "$(esperar_status "$T3" confirmed 12)"
+
+# ------------------------------------------------------------------ passo 9
+
+titulo "Passo 9 — reduzir a lotação abaixo do ocupado é rejeitado; aumentar é aceito"
+verificar "reduzir a lotação de E1 para 1" "400" \
+  "$(editar "$JAR_A" "$E1" "E1 - Jazz no Porão" "$MES_QUE_VEM" "Bar do Zé" 1 "100,00")"
+verificar "mudar o preço para 150 e a lotação para 3" "303" \
+  "$(editar "$JAR_A" "$E1" "E1 - Jazz no Porão" "$MES_QUE_VEM" "Bar do Zé" 3 "150,00")"
+verificar "compra com o cartão 0001 (T4)" "202" "$(api_post "$E1" 4000000000000001 t5@example.com)"
+T4=$(ticket_id)
+verificar "T4 confirmado em até 5 s" "confirmed" "$(esperar_status "$T4" confirmed 12)"
+P9=$(gestao "$JAR_A" "$E1")
+verificar "painel Confirmados" "3" "$(painel "$P9" confirmados)"
+verificar "painel Pendentes" "0" "$(painel "$P9" pendentes)"
+verificar "painel Check-ins" "0" "$(painel "$P9" check-ins)"
+verificar "painel Vagas disponíveis" "0" "$(painel "$P9" vagas-disponiveis)"
+verificar "painel Receita" 'R$ 350,00' "$(painel "$P9" receita)"
+verificar "painel Estornados" "0" "$(painel "$P9" estornados)"
+
+# ------------------------------------------------------------------ passo 10
+
+titulo "Passo 10 — o check-in de E1: as quatro mensagens"
+verificar_contem "C1 → Entrada liberada" "Entrada liberada" "$(checkin "$E1" "$C1")"
+verificar_contem "C1 de novo → Ingresso já utilizado" "Ingresso já utilizado" "$(checkin "$E1" "$C1")"
+verificar_contem "um código pendente → Ingresso não confirmado" "Ingresso não confirmado" \
+  "$(checkin "$E1" "$(api "$API/tickets/$T2" | grep -o '"code":"[^"]*"' | cut -d'"' -f4)")"
+verificar_contem "um código inexistente → Ingresso inválido para este evento" \
+  "Ingresso inválido para este evento" "$(checkin "$E1" "ZZZZZZZZ")"
+verificar "painel Check-ins depois do check-in" "1" "$(painel "$(gestao "$JAR_A" "$E1")" check-ins)"
+ENDERECO="$WEB/organizador/eventos/$E1"
+nota "endereço da página de gestão de E1: $ENDERECO"
+
+# ------------------------------------------------------------------ passo 11
+
+titulo "Passo 11 — B não vê nada de E1, nem pela lista nem pelo endereço direto"
+entrar "$JAR_B" bruno.organizador@catraca.dev organizador123
+verificar_nao_contem "a lista de B não mostra E1" "E1 - Jazz no Porão" \
+  "$(curl -s -b "$JAR_B" "$WEB/organizador/eventos")"
+verificar "B no endereço direto de E1" "404" "$(com_web_status "$JAR_B" "$ENDERECO")"
+verificar_nao_contem "e a resposta não vaza o nome de E1" "E1 - Jazz no Porão" "$(cat "$CORPO")"
+MES_QUE_VEM_B=$(date -d "+2 month" +%Y-%m-%dT20:00)
+E2=$(criar_evento "$JAR_B" "E2 - Roda de Conversa" "$MES_QUE_VEM_B" "Sala 2" 1 "20,00")
+publicar "$JAR_B" "$E2" >/dev/null
+verificar "compra de E2 pela API (C3)" "202" "$(api_post "$E2" 4000000000000001 c3@example.com)"
+T_C3=$(ticket_id)
+verificar "C3 confirmado" "confirmed" "$(esperar_status "$T_C3" confirmed 12)"
+C3=$(api "$API/tickets/$T_C3" | grep -o '"code":"[^"]*"' | cut -d'"' -f4)
+nota "E2 = $E2, C3 = $C3"
+verificar_contem "C3 no check-in de E1 → Ingresso inválido para este evento" \
+  "Ingresso inválido para este evento" "$(checkin "$E1" "$C3")"
+entrar "$JAR_P" paula.participante@catraca.dev participante123
+verificar "o participante da seed no endereço de E1" "403" "$(com_web_status "$JAR_P" "$ENDERECO")"
+verificar_nao_contem "e a resposta não vaza o nome de E1" "E1 - Jazz no Porão" "$(cat "$CORPO")"
+verificar "deslogado no endereço de E1" "303" "$(com_web_status "$TMP/vazio.txt" "$ENDERECO")"
+
+# ------------------------------------------------------------------ passo 12
+
+titulo "Passo 12 — E3: uma compra lenta (0003) e uma rápida (0001), e o cancelamento no meio"
+E3=$(criar_evento "$JAR_A" "E3 - Workshop" "$MES_QUE_VEM" "Sala 3" 5 "50,00")
+publicar "$JAR_A" "$E3" >/dev/null
+verificar "compra com o cartão 0003 (T5)" "202" "$(api_post "$E3" 4000000000000003 t5@example.com)"
+T5=$(ticket_id)
+INICIO_T5=$SECONDS
+verificar "compra com o cartão 0001 (T6)" "202" "$(api_post "$E3" 4000000000000001 t6@example.com)"
+T6=$(ticket_id)
+verificar "T6 confirmado em até 5 s" "confirmed" "$(esperar_status "$T6" confirmed 12)"
+C6=$(api "$API/tickets/$T6" | grep -o '"code":"[^"]*"' | cut -d'"' -f4)
+nota "E3 = $E3, T5 = $T5, T6 = $T6, C6 = $C6"
+nota "cancelando E3 aos $((SECONDS - INICIO_T5)) s da compra de T5 (o 0003 responde entre 30 e 40 s)"
+verificar "cancelar E3" "303" \
+  "$(com_web_status "$JAR_A" -X POST "$WEB/organizador/eventos/$E3/cancelar")"
+
+# ------------------------------------------------------------------ passo 13
+
+titulo "Passo 13 — E3 sai da vitrine e da API, e os ingressos mudam em até 10 s"
+verificar_nao_contem "a vitrine não mostra E3" "E3 - Workshop" "$(curl -s "$WEB/")"
+verificar_nao_contem "a listagem da API não mostra E3" "$E3" "$(api "$API/events")"
+verificar "compra de E3 pela API" "404" "$(api_post "$E3" 4000000000000001 t7@example.com)"
+verificar "código de erro" "event_not_available" "$(campo error)"
+verificar "T6 fica estornado" "refunded" "$(esperar_status "$T6" refunded 10)"
+verificar "T5 fica cancelado" "cancelled" "$(esperar_status "$T5" cancelled 10)"
+verificar_nao_contem "a página de E3 não oferece editar" "/editar" "$(gestao "$JAR_A" "$E3")"
+
+# ------------------------------------------------------------------ passo 14
+
+titulo "Passo 14 — a resposta tardia do gateway não ressuscita T5"
+nota "esperando 45 s desde a compra de T5..."
+while [ $((SECONDS - INICIO_T5)) -lt 45 ]; do sleep 3; done
+verificar "T5 continua cancelado" "cancelled" "$(status_do_ingresso "$T5")"
+P14=$(gestao "$JAR_A" "$E3")
+verificar_contem "a página de gestão de E3 diz Evento cancelado" "Evento cancelado" "$P14"
+verificar "painel de E3 Confirmados" "0" "$(painel "$P14" confirmados)"
+verificar "painel de E3 Pendentes" "0" "$(painel "$P14" pendentes)"
+verificar "painel de E3 Check-ins" "0" "$(painel "$P14" check-ins)"
+verificar "painel de E3 Vagas disponíveis" "0" "$(painel "$P14" vagas-disponiveis)"
+verificar "painel de E3 Receita" 'R$ 0,00' "$(painel "$P14" receita)"
+verificar "painel de E3 Estornados" "1" "$(painel "$P14" estornados)"
+verificar_contem "C6 no check-in de E3 → Evento cancelado" "Evento cancelado" "$(checkin "$E3" "$C6")"
+
+# ------------------------------------------------------------------ passo 15
+
+titulo "Passo 15 — a rajada: 30 compras simultâneas em lotação 5, em dois eventos novos"
+rajada() { # evento -> "5 202 25 409"
+  seq 30 | xargs -P 30 -I{} curl -s -o /dev/null -w "%{http_code}\n" \
+    -X POST "$API/events/$1/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"carga{}@example.com","cardNumber":"4000000000000001"}' \
+    | sort | uniq -c | awk '{printf "%s %s ", $1, $2}'
+}
+for n in 4 5; do
+  E=$(criar_evento "$JAR_A" "E$n - Rajada" "$MES_QUE_VEM" "Pátio" 5 "10,00")
+  publicar "$JAR_A" "$E" >/dev/null
+  SAIDA=$(rajada "$E")
+  nota "E$n = $E → $SAIDA"
+  verificar "E$n: respostas 202" "5" "$(printf '%s' "$SAIDA" | awk '{for(i=1;i<=NF;i+=2) if($(i+1)==202) print $i}')"
+  verificar "E$n: respostas 409" "25" "$(printf '%s' "$SAIDA" | awk '{for(i=1;i<=NF;i+=2) if($(i+1)==409) print $i}')"
+  sleep 10
+  PG=$(gestao "$JAR_A" "$E")
+  verificar "E$n: painel Confirmados" "5" "$(painel "$PG" confirmados)"
+  verificar "E$n: painel Vagas disponíveis" "0" "$(painel "$PG" vagas-disponiveis)"
+done
+
+# ------------------------------------------------------------------ passo 16
+
+titulo "Passo 16 — o contrato fixo da API de parceiros"
+verificar "GET /events sem chave" "401" \
+  "$(curl -s -o "$CORPO" -w '%{http_code}' "$API/events")"
+verificar "código de erro" "unauthorized" "$(campo error)"
+verificar "GET /events com chave errada" "401" \
+  "$(curl -s -o "$CORPO" -w '%{http_code}' -H 'X-Api-Key: chave-errada' "$API/events")"
+verificar "POST /purchases sem chave" "401" \
+  "$(curl -s -o "$CORPO" -w '%{http_code}' -X POST "$API/events/$E1/purchases" \
+    -H 'Content-Type: application/json' -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}')"
+verificar "GET /tickets sem chave" "401" \
+  "$(curl -s -o "$CORPO" -w '%{http_code}' "$API/tickets/$T3")"
+verificar "compra com cartão de 3 dígitos" "422" \
+  "$(curl -s -o "$CORPO" -w '%{http_code}' -X POST "$API/events/$E1/purchases" \
+    -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x@example.com","cardNumber":"123"}')"
+verificar "código de erro" "invalid_request" "$(campo error)"
+verificar "consulta de ingresso inexistente" "404" \
+  "$(curl -s -o "$CORPO" -w '%{http_code}' -H "X-Api-Key: $KEY" "$API/tickets/tkt_inexistente")"
+verificar "código de erro" "ticket_not_found" "$(campo error)"
+
+# ------------------------------------------------------------------ resumo
+
+titulo "Resumo do fluxo (passos 1 a 16)"
+printf '    verificações: %s\n    falhas: %s\n' "$passos" "$falhas"
+if [ "$falhas" -eq 0 ]; then
+  printf '\n    \033[1mTodos os passos passaram.\033[0m\n'
+  exit 0
+fi
+printf '\n    \033[1m%s verificação(ões) falhando.\033[0m\n' "$falhas"
+exit 1
