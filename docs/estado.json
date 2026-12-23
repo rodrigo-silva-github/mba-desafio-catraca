@@ -1,7 +1,7 @@
 {
   "projeto": "Catraca",
   "descricao": "MVP de venda de ingressos para eventos pequenos, construído em modo agente sobre o brief da fundadora.",
-  "atualizadoEm": "2026-12-23T21:30:00Z",
+  "atualizadoEm": "2026-12-23T22:26:24Z",
   "branch": "main",
   "ondas": [
     {
@@ -32,9 +32,33 @@
       "id": "onda-4",
       "paralela": true,
       "features": ["F7", "F8"],
-      "status": "em andamento"
+      "status": "integrada",
+      "pullRequests": [9, 10],
+      "nota": "F7 primeiro commit 21:27:44, último 21:34:48; F8 primeiro 21:27:33, último 21:34:09 — cada primeiro anterior ao último do outro. A F7 propôs mudar a recusa do cancelamento em rascunho de 400 para redirect; a mudança quebrou duas asserções da própria feature e foi revertida na PR #11, mantendo a convenção da base."
     }
   ],
+  "avaliacao": {
+    "regra": "Quem implementa não avalia (ADR 0004). Cada relatório foi escrito por um agente de contexto vazio, no seu próprio worktree, executando o contrato da feature item a item.",
+    "levas": [
+      {
+        "id": "leva-1",
+        "commitAvaliado": "354bbaf",
+        "features": ["F1", "F2", "F3", "F4"],
+        "itensAprovados": 48,
+        "itensReprovados": 0,
+        "pullRequest": 12
+      },
+      {
+        "id": "leva-2",
+        "commitAvaliado": "bc070c9",
+        "features": ["F5", "F6", "F7", "F8"],
+        "itensAprovados": 33,
+        "itensReprovados": 0,
+        "pullRequest": 15
+      }
+    ],
+    "nota": "Nenhum item foi reprovado nas duas levas: 81 itens aprovados, 0 reprovados. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios contratos — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, um item autocontraditório. Nenhum era defeito do produto. Corrigidos nas PRs #14 e #16, cada comando corrigido rodado de verdade antes do commit."
+  },
   "features": [
     {
       "id": "F1",
@@ -43,8 +67,8 @@
       "status": "integrada",
       "branch": "feat/F1-eventos",
       "pullRequest": 1,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "relatorioMaisRecente": "17bbe0f",
+      "relatorios": ["features/F1-eventos/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F2",
@@ -53,8 +77,8 @@
       "status": "integrada",
       "branch": "feat/F2-contas",
       "pullRequest": 2,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "relatorioMaisRecente": "17bbe0f",
+      "relatorios": ["features/F2-contas/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F3",
@@ -63,8 +87,8 @@
       "status": "integrada",
       "branch": "feat/F3-pagamentos",
       "pullRequest": 3,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "relatorioMaisRecente": "17bbe0f",
+      "relatorios": ["features/F3-pagamentos/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F4",
@@ -73,8 +97,8 @@
       "status": "integrada",
       "branch": "feat/F4-vagas-e-compra",
       "pullRequest": 5,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "relatorioMaisRecente": "17bbe0f",
+      "relatorios": ["features/F4-vagas-e-compra/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F5",
@@ -83,8 +107,8 @@
       "status": "integrada",
       "branch": "feat/F5-api-parceiros",
       "pullRequest": 6,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "relatorioMaisRecente": "3349633",
+      "relatorios": ["features/F5-api-parceiros/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F6",
@@ -93,28 +117,28 @@
       "status": "integrada",
       "branch": "feat/F6-checkin",
       "pullRequest": 7,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "relatorioMaisRecente": "3349633",
+      "relatorios": ["features/F6-checkin/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F7",
       "nome": "Cancelamento do evento",
       "onda": 4,
-      "status": "em andamento",
+      "status": "integrada",
       "branch": "feat/F7-cancelamento",
-      "pullRequest": null,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "pullRequest": 9,
+      "relatorioMaisRecente": "3349633",
+      "relatorios": ["features/F7-cancelamento/relatorios/2026-12-23-avaliacao.md"]
     },
     {
       "id": "F8",
       "nome": "Painel do evento",
       "onda": 4,
-      "status": "em andamento",
+      "status": "integrada",
       "branch": "feat/F8-painel",
-      "pullRequest": null,
-      "relatorioMaisRecente": null,
-      "relatorios": []
+      "pullRequest": 10,
+      "relatorioMaisRecente": "3349633",
+      "relatorios": ["features/F8-painel/relatorios/2026-12-23-avaliacao.md"]
     }
   ],
   "pullRequestsDeAlcance": [
@@ -129,6 +153,30 @@
       "branch": "fix/integracao-onda-3",
       "titulo": "fix(integração): três testes afirmavam o que o produto não promete",
       "nota": "Nenhuma linha de app/ mudou. O limite de espera de X05 estava na borda do modo padrão do gateway; o teste de ordenação de F1 contava com o relógio, e now() empata dentro da transação; a asserção de X09 era sobre o encoding da URL, não sobre a mensagem."
+    },
+    {
+      "numero": 11,
+      "branch": "fix/integracao-onda-4",
+      "titulo": "fix(integração): reverter a mudança de comportamento do cancelamento e corrigir o docstring",
+      "nota": "A F7 havia trocado a recusa do cancelamento em rascunho de 400 (mensagem na tela) para redirect; a mudança quebrou duas asserções da própria feature. Revertida para a convenção da base, com o docstring da rota corrigido."
+    },
+    {
+      "numero": 13,
+      "branch": "feat/fluxo-do-avaliador",
+      "titulo": "feat(harness): script que roda o fluxo do avaliador de ponta a ponta",
+      "nota": "Os passos 1 a 16 do fluxo do brief automatizados: 86 verificações, 0 falhas contra um ambiente limpo. O script falha se qualquer verificação não bater e imprime o esperado contra o obtido."
+    },
+    {
+      "numero": 14,
+      "branch": "fix/contratos-apos-avaliacao",
+      "titulo": "docs(contratos): corrigir os defeitos que os avaliadores encontraram",
+      "nota": "Primeira rodada: cookie jars privados em F1 a F4, F6, F7 e F8 (caminho fixo de /tmp colidia entre avaliadores paralelos), F1 X11 autocontraditório, F1-C7, F4-C5, X05 na borda da faixa, F3-C2 determinístico, e dois testes (docstring de F3 e hermeticidade de F2 x03)."
+    },
+    {
+      "numero": 16,
+      "branch": "fix/contratos-apos-avaliacao-2",
+      "titulo": "docs(contratos): corrigir a segunda rodada de defeitos de contrato",
+      "nota": "Segunda rodada: `curl -sL -X POST` devolvendo 405 no check-in, `where codigo='C1'` usando o nome da variável como literal, X13 contraditório em F7, comandos de shell de F5-C1 e F5-C5, e o estado de partida (E1, E3, C1) que nenhum contrato definia."
     }
   ],
   "artefatos": {
@@ -138,6 +186,7 @@
     "decisoes": "docs/adr",
     "evidencias": "docs/evidencias",
     "harness": "scripts",
+    "fluxoDoAvaliador": "scripts/fluxo-do-avaliador.sh",
     "testes": "tests"
   }
 }

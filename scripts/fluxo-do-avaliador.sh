@@ -5,6 +5,9 @@
 #
 #   WEB=http://localhost:8000 KEY=catraca-parceiro-local ./scripts/fluxo-do-avaliador.sh
 #
+# Contra um banco já usado, passe SUFIXO (ver adiante). Nos gates este script roda como
+# tests/test_fluxo_do_avaliador.py, depois dos testes de feature — por isso o sufixo.
+#
 # Os passos 17 (gates, derrubar e subir de novo) e 18 (mapa dos artefatos) são de harness
 # e estão no README. Este script cobre o produto, do jeito que o brief descreve.
 #
@@ -17,6 +20,14 @@ set -uo pipefail
 WEB=${WEB:-http://localhost:8000}
 API="$WEB/api/partner"
 KEY=${KEY:-catraca-parceiro-local}
+
+# Os eventos levam o nome do brief. Contra um banco já usado (a suíte roda antes deste
+# script nos gates, e os testes criam eventos próprios), passe um sufixo — SUFIXO=abc —
+# para que o passo 2 não encontre um evento homônimo deixado por outra execução.
+SUFIXO=${SUFIXO:-}
+NOME_E1="E1 - Jazz no Porão$SUFIXO"
+NOME_E2="E2 - Roda de Conversa$SUFIXO"
+NOME_E3="E3 - Workshop$SUFIXO"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -45,19 +56,23 @@ verificar() { # rótulo  esperado  obtido
   fi
 }
 
+# O `[[ "$3" == *"$2"* ]]` é de propósito: `printf ... | grep -q` sob `set -o pipefail`
+# devolve 141 quando a agulha aparece antes do fim de uma página grande — o `grep -q` sai
+# cedo, o `printf` leva SIGPIPE ao continuar escrevendo, e o pipeline inteiro conta como
+# falha. Era assim que a vitrine de 155 KB "não continha" um rótulo que estava nela.
 verificar_contem() { # rótulo  agulha  texto
   passos=$((passos + 1))
-  if printf '%s' "$3" | grep -qF -- "$2"; then
+  if [[ "$3" == *"$2"* ]]; then
     printf '    [ok]    %s: contém "%s"\n' "$1" "$2"
   else
-    printf '    [FALHA] %s: NÃO contém "%s"\n' "$1" "$2"
+    printf '    [FALHA] %s: NÃO contém "%s" (%s bytes de resposta)\n' "$1" "$2" "${#3}"
     falhas=$((falhas + 1))
   fi
 }
 
 verificar_nao_contem() { # rótulo  agulha  texto
   passos=$((passos + 1))
-  if printf '%s' "$3" | grep -qF -- "$2"; then
+  if [[ "$3" == *"$2"* ]]; then
     printf '    [FALHA] %s: NÃO deveria conter "%s"\n' "$1" "$2"
     falhas=$((falhas + 1))
   else
@@ -189,10 +204,10 @@ verificar "a vitrine responde" "200" "$(curl -s -o /dev/null -w '%{http_code}' "
 titulo "Passo 2 — A cria E1 (lotação 2, R\$ 100,00) sem publicar; fica fora da vitrine e da API"
 entrar "$JAR_A" ana.organizadora@catraca.dev organizador123
 MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
-E1=$(criar_evento "$JAR_A" "E1 - Jazz no Porão" "$MES_QUE_VEM" "Bar do Zé" 2 "100,00")
+E1=$(criar_evento "$JAR_A" "$NOME_E1" "$MES_QUE_VEM" "Bar do Zé" 2 "100,00")
 nota "E1 = $E1"
 verificar_contem "E1 nasce em rascunho" "Rascunho" "$(gestao "$JAR_A" "$E1")"
-verificar_nao_contem "a vitrine deslogada não mostra E1" "E1 - Jazz no Porão" "$(curl -s "$WEB/")"
+verificar_nao_contem "a vitrine deslogada não mostra E1" "$NOME_E1" "$(curl -s "$WEB/")"
 verificar_nao_contem "a listagem da API não mostra E1" "$E1" "$(api "$API/events")"
 
 # ------------------------------------------------------------------ passo 3
@@ -210,7 +225,7 @@ verificar_nao_contem "o evento do passado não foi criado" "Evento do Passado" \
 
 titulo "Passo 4 — publicar E1: aparece na vitrine e na API com availableSeats 2 e priceCents 10000"
 verificar "publicar" "303" "$(publicar "$JAR_A" "$E1")"
-verificar_contem "a vitrine mostra E1" "E1 - Jazz no Porão" "$(curl -s "$WEB/")"
+verificar_contem "a vitrine mostra E1" "$NOME_E1" "$(curl -s "$WEB/")"
 LISTA=$(api "$API/events")
 verificar "availableSeats" "2" "$(available_seats "$E1" "$LISTA")"
 verificar "priceCents" "10000" \
@@ -229,7 +244,7 @@ verificar "compra na vitrine" "303" "$status"
 MEUS=$(curl -s -b "$JAR_NOVO" "$WEB/meus-ingressos")
 C1=$(printf '%s' "$MEUS" | grep -o 'class="codigo">[A-Z0-9]*' | head -1 | sed 's/.*>//')
 nota "C1 = $C1"
-verificar_contem "o ingresso aparece em Meus ingressos" "E1 - Jazz no Porão" "$MEUS"
+verificar_contem "o ingresso aparece em Meus ingressos" "$NOME_E1" "$MEUS"
 verificar_contem "com o status Pendente" "Pendente" "$MEUS"
 sleep 6
 MEUS=$(curl -s -b "$JAR_NOVO" "$WEB/meus-ingressos")
@@ -268,9 +283,9 @@ verificar "T3 confirmado em até 5 s" "confirmed" "$(esperar_status "$T3" confir
 
 titulo "Passo 9 — reduzir a lotação abaixo do ocupado é rejeitado; aumentar é aceito"
 verificar "reduzir a lotação de E1 para 1" "400" \
-  "$(editar "$JAR_A" "$E1" "E1 - Jazz no Porão" "$MES_QUE_VEM" "Bar do Zé" 1 "100,00")"
+  "$(editar "$JAR_A" "$E1" "$NOME_E1" "$MES_QUE_VEM" "Bar do Zé" 1 "100,00")"
 verificar "mudar o preço para 150 e a lotação para 3" "303" \
-  "$(editar "$JAR_A" "$E1" "E1 - Jazz no Porão" "$MES_QUE_VEM" "Bar do Zé" 3 "150,00")"
+  "$(editar "$JAR_A" "$E1" "$NOME_E1" "$MES_QUE_VEM" "Bar do Zé" 3 "150,00")"
 verificar "compra com o cartão 0001 (T4)" "202" "$(api_post "$E1" 4000000000000001 t5@example.com)"
 T4=$(ticket_id)
 verificar "T4 confirmado em até 5 s" "confirmed" "$(esperar_status "$T4" confirmed 12)"
@@ -299,12 +314,12 @@ nota "endereço da página de gestão de E1: $ENDERECO"
 
 titulo "Passo 11 — B não vê nada de E1, nem pela lista nem pelo endereço direto"
 entrar "$JAR_B" bruno.organizador@catraca.dev organizador123
-verificar_nao_contem "a lista de B não mostra E1" "E1 - Jazz no Porão" \
+verificar_nao_contem "a lista de B não mostra E1" "$NOME_E1" \
   "$(curl -s -b "$JAR_B" "$WEB/organizador/eventos")"
 verificar "B no endereço direto de E1" "404" "$(com_web_status "$JAR_B" "$ENDERECO")"
-verificar_nao_contem "e a resposta não vaza o nome de E1" "E1 - Jazz no Porão" "$(cat "$CORPO")"
+verificar_nao_contem "e a resposta não vaza o nome de E1" "$NOME_E1" "$(cat "$CORPO")"
 MES_QUE_VEM_B=$(date -d "+2 month" +%Y-%m-%dT20:00)
-E2=$(criar_evento "$JAR_B" "E2 - Roda de Conversa" "$MES_QUE_VEM_B" "Sala 2" 1 "20,00")
+E2=$(criar_evento "$JAR_B" "$NOME_E2" "$MES_QUE_VEM_B" "Sala 2" 1 "20,00")
 publicar "$JAR_B" "$E2" >/dev/null
 verificar "compra de E2 pela API (C3)" "202" "$(api_post "$E2" 4000000000000001 c3@example.com)"
 T_C3=$(ticket_id)
@@ -315,13 +330,13 @@ verificar_contem "C3 no check-in de E1 → Ingresso inválido para este evento" 
   "Ingresso inválido para este evento" "$(checkin "$E1" "$C3")"
 entrar "$JAR_P" paula.participante@catraca.dev participante123
 verificar "o participante da seed no endereço de E1" "403" "$(com_web_status "$JAR_P" "$ENDERECO")"
-verificar_nao_contem "e a resposta não vaza o nome de E1" "E1 - Jazz no Porão" "$(cat "$CORPO")"
+verificar_nao_contem "e a resposta não vaza o nome de E1" "$NOME_E1" "$(cat "$CORPO")"
 verificar "deslogado no endereço de E1" "303" "$(com_web_status "$TMP/vazio.txt" "$ENDERECO")"
 
 # ------------------------------------------------------------------ passo 12
 
 titulo "Passo 12 — E3: uma compra lenta (0003) e uma rápida (0001), e o cancelamento no meio"
-E3=$(criar_evento "$JAR_A" "E3 - Workshop" "$MES_QUE_VEM" "Sala 3" 5 "50,00")
+E3=$(criar_evento "$JAR_A" "$NOME_E3" "$MES_QUE_VEM" "Sala 3" 5 "50,00")
 publicar "$JAR_A" "$E3" >/dev/null
 verificar "compra com o cartão 0003 (T5)" "202" "$(api_post "$E3" 4000000000000003 t5@example.com)"
 T5=$(ticket_id)
@@ -338,7 +353,7 @@ verificar "cancelar E3" "303" \
 # ------------------------------------------------------------------ passo 13
 
 titulo "Passo 13 — E3 sai da vitrine e da API, e os ingressos mudam em até 10 s"
-verificar_nao_contem "a vitrine não mostra E3" "E3 - Workshop" "$(curl -s "$WEB/")"
+verificar_nao_contem "a vitrine não mostra E3" "$NOME_E3" "$(curl -s "$WEB/")"
 verificar_nao_contem "a listagem da API não mostra E3" "$E3" "$(api "$API/events")"
 verificar "compra de E3 pela API" "404" "$(api_post "$E3" 4000000000000001 t7@example.com)"
 verificar "código de erro" "event_not_available" "$(campo error)"

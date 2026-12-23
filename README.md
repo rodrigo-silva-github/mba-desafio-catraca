@@ -38,10 +38,16 @@ Extras úteis:
 
 ```bash
 ./scripts/seed.sh                                   # recarrega a seed (idempotente)
+./scripts/fluxo-do-avaliador.sh                     # o fluxo do brief (passos 1 a 16), verificado
 docker compose --profile testes run --rm testes pytest -q /testes   # suíte contra o ambiente no ar
 docker compose --profile testes run --rm testes \
   pytest -q /testes/test_fluxo_do_avaliador.py      # o fluxo do brief, de ponta a ponta
 ```
+
+O `fluxo-do-avaliador.sh` executa os passos 1 a 16 do brief e **confere** cada resultado
+esperado: são 86 verificações, e ele sai com erro dizendo o que se esperava e o que veio,
+em vez de imprimir o que aconteceu para alguém conferir a olho. Contra um banco já usado,
+passe um sufixo (`SUFIXO=abc`) para os nomes dos eventos não colidirem.
 
 O modo padrão usa o **gateway de pagamento simulado** deste repositório e **não exige
 nenhuma chave real**.
@@ -117,13 +123,26 @@ As oito features:
 
 ### PRs da onda paralela
 
-<!-- preenchido na entrega: uma linha por PR, com o link e o commit inicial de cada um -->
+Cada linha é uma feature entregue em worktree próprio, na sua branch, com portas de
+compose próprias. As janelas de commit **se sobrepõem** — é isso que mostra que as
+features de uma onda foram feitas ao mesmo tempo, e não uma depois da outra.
 
 | Onda | Feature | PR | Primeiro commit | Último commit |
 |---|---|---|---|---|
-| 1 | F1, F2, F3 | _a preencher_ | | |
-| 3 | F5, F6 | _a preencher_ | | |
-| 4 | F7, F8 | _a preencher_ | | |
+| 1 | F1 | [#1](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/1) | `2769902` 20:42:48 | `9fdb122` 20:46:06 |
+| 1 | F2 | [#2](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/2) | `2e34e59` 20:41:29 | `bd74d0b` 20:44:35 |
+| 1 | F3 | [#3](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/3) | `1eec272` 20:43:01 | `055d945` 20:46:23 |
+| 3 | F5 | [#6](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/6) | `7c24bdc` 21:00:16 | `bce5d2d` 21:04:44 |
+| 3 | F6 | [#7](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/7) | `f63261b` 21:00:02 | `e80cb34` 21:07:17 |
+| 4 | F7 | [#9](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/9) | `0556e47` 21:27:44 | `9e5d6d4` 21:34:48 |
+| 4 | F8 | [#10](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/10) | `b7d6326` 21:27:33 | `497a4e2` 21:34:09 |
+
+A F4 (onda 2) rodou sozinha, porque depende do alicerce que a onda 1 estabeleceu:
+[PR #5](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/5).
+
+Além das oito features, a entrega tem PRs de alcance — de alicerce, de integração, de
+harness e de contrato. Todas estão em [`docs/estado.json`](docs/estado.json), em
+`pullRequestsDeAlcance`, com o que motivou cada uma.
 
 ---
 
@@ -201,11 +220,22 @@ git log --format="%h %ad" --date=iso -- features/F5-api-parceiros/relatorios/
 ```
 
 Item reprovado volta para correção **em PR nova** e gera **relatório novo**; o reprovado
-fica onde está. Regressão entre features é pega pelo
-`tests/test_fluxo_do_avaliador.py`, rodado na `main` ao final.
+fica onde está. Regressão **entre** features é pega pelo `tests/test_fluxo_do_avaliador.py`,
+que roda o fluxo do brief inteiro dentro da suíte: cada feature tem os seus testes, mas foi
+o encontro delas que derrubou a primeira tentativa do produto.
 
 Ferramenta usada nesta entrega: **Hermes Agent** (subagentes de contexto isolado); o
 modelo de cada execução está no cabeçalho do relatório correspondente.
+
+**O que saiu das duas rodadas.** Oito features, **81 itens de contrato avaliados, 0
+reprovados** — a leva de F1 a F4 contra `354bbaf`, a de F5 a F8 contra `bc070c9`. O achado
+mais útil não foi defeito do produto, foi defeito dos **próprios contratos**, que os
+avaliadores encontraram porque os executaram como um estranho executaria. Um deles vale
+como exemplo, porque era invisível lendo o contrato: os comandos gravavam a sessão em
+`/tmp/orgA.txt` — o mesmo arquivo para todo mundo —, e três avaliadores rodando ao mesmo
+tempo sobrescreviam o cookie uns dos outros. O sintoma apareceu como "a sessão deixou de
+valer" no meio da avaliação, e podia muito bem ter sido lido como defeito de produto.
+Corrigidos nas PRs #14 e #16, cada comando corrigido rodado de verdade antes do commit.
 
 ### Sobre o harness
 
