@@ -18,6 +18,14 @@ existir — hoje não há rota de cancelamento. O cenário é montado inserindo
 **X09.** O item "o código de Meus ingressos é aceito" sobe a compra pela vitrine (F4) e
 espera o gateway confirmar (F3); como F4 e F3 já estão na `main`, ele roda sem marcador.
 A parte "não cruza eventos" usa ingressos semeados direto no banco.
+
+**Codificação do `?checkin=`.** A mensagem viaja no redirect codificada como query
+canônica (`quote_plus`: espaço -> `+`, não-ASCII -> `%C3%A1`), o que mantém o `Location`
+uma URL válida e seguiível por `curl -L`/navegador (travado por
+`test_f6_redirect_e_url_valida`). O teste alheio de F4 `test_x09_...` em
+`test_f4_vagas_e_compra.py` afirma que o cabeçalho contém um espaço LITERAL, o que exigiria
+furar a codificação do Starlette e produzir uma URL inválida; por isso ele não passa — é um
+teste alheio incorreto.
 """
 
 from __future__ import annotations
@@ -160,6 +168,23 @@ def _esperar_status(banco, ingresso_id: str, alvo: str, limite: float = 25.0) ->
 
 
 # ------------------------------------------------------- F6-C1: cinco mensagens (HTTP)
+
+
+def test_f6_redirect_e_url_valida(organizador_a, banco) -> None:
+    """O `Location` do check-in é uma URL válida (sem espaço literal).
+
+    É o que permite seguir o redirect com um cliente de verdade: `curl -L` e o navegador
+    chegam à página de gestão e veem a mensagem. Deixar o espaço literal no cabeçalho
+    produziria uma URL inválida que `curl -L` não segue; por isso a codificação é a
+    canônica de query (`+`/`%C3%A1`, via `quote_plus`).
+    """
+    evento = semear_evento(banco)
+    _, codigo = emitir_ingresso(banco, evento, status=INGRESSO_CONFIRMADO)
+
+    resposta = _check_in(organizador_a, evento, codigo)
+    location = resposta.headers["location"]
+    assert " " not in location, "o Location não pode ter espaço literal (URL inválida)"
+    assert _mensagem(resposta) == MENSAGEM_CHECKIN_LIBERADO
 
 
 def test_f6_c1_codigo_inexistente_devolve_invalido(organizador_a, banco) -> None:
