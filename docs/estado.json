@@ -164,7 +164,7 @@
       "numero": 13,
       "branch": "feat/fluxo-do-avaliador",
       "titulo": "feat(harness): script que roda o fluxo do avaliador de ponta a ponta",
-      "nota": "Os passos 1 a 16 do fluxo do brief automatizados: 86 verificações, 0 falhas contra um ambiente limpo. O script falha se qualquer verificação não bater e imprime o esperado contra o obtido."
+      "nota": "Os passos 1 a 16 do fluxo do brief automatizados: 92 verificações, 0 falhas contra um ambiente limpo. Inclui a cronometragem do teto de 5 s de X05 e a conferência do `entregue` do gateway em X13. O script falha se qualquer verificação não bater e imprime o esperado contra o obtido."
     },
     {
       "numero": 14,

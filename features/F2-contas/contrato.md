@@ -43,11 +43,15 @@
      `…0001` (aprova rápido) e leia o `code` de 8 caracteres que o `202` devolve. É esse código que os
      itens X03/X10 usam.
    ```
-   # $E1: A cria e publica (o id evt_… sai no redirect)
-   curl -s -b /tmp/catraca-f2-orgA.txt -X POST "$WEB/organizador/eventos" \
+   # $E1: A cria e publica. O `Location` do 303 traz `?recado=…` no fim: o `sed` abaixo corta a
+   # query. Sem esse corte o id fica "evt_XXXX?recado=…" e todo comando seguinte falha (o
+   # publicar dá 405, a compra diz que o evento não existe).
+   E1=$(curl -s -b /tmp/catraca-f2-orgA.txt -X POST "$WEB/organizador/eventos" \
      --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-06-01T20:00' \
      --data-urlencode 'local=Bar' --data-urlencode 'lotacao=5' --data-urlencode 'preco=100.00' \
-     -o /dev/null -w '%{redirect_url}\n'          # .../organizador/eventos/evt_XXXX  →  E1=evt_XXXX
+     -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+     | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+   echo "E1=$E1"
    curl -s -b /tmp/catraca-f2-orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null
    # $C1: compra pela API (o cartão …0001 confirma em 2–5 s); o `code` do 202 é o C1
    T1=$(curl -s -X POST "$API/api/partner/events/$E1/purchases" -H "X-Api-Key: $KEY" \

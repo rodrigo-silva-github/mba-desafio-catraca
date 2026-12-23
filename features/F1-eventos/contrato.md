@@ -42,6 +42,38 @@
    ./scripts/gates.sh
    ```
 
+## Estado de partida
+
+A **seed cria só os usuários** — nenhum evento. Os ids que os itens usam são criados aqui, com o
+cookie de A (pré-requisito 3) e pela mesma rota que o F1-C1 exercita:
+
+```bash
+# $E1: criado e PUBLICADO — é o evento dos itens de edição, cancelamento, check-in e painel
+E1=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+      --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
+      --data-urlencode 'local=Porão' --data-urlencode 'lotacao=5' --data-urlencode 'preco=100.00' \
+      -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+      | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/publicar" -o /dev/null
+
+# $DRAFT: criado e NÃO publicado (o X06 publica este rascunho)
+DRAFT=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+      --data-urlencode 'nome=Ensaio em Rascunho' --data-urlencode 'inicio=2027-02-10T20:00' \
+      --data-urlencode 'local=Porão' --data-urlencode 'lotacao=5' --data-urlencode 'preco=50.00' \
+      -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+      | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+
+echo "E1=$E1 DRAFT=$DRAFT"
+```
+
+O `Location` da criação traz `?recado=…` no fim — é o `sed` acima que corta a query. Sem esse corte
+o id fica `evt_XXXX?recado=…` e **todo comando seguinte falha** (publicar dá `405`, o evento "não
+existe"). Vale para qualquer item que crie um evento e use o id depois.
+
+**Dois rascunhos, não um.** O **X06 publica** o `$DRAFT` (é o que o item demonstra na API) e o
+**X11 precisa de um evento que continue em `draft`** para tentar cancelá-lo — com o mesmo id os dois
+se contradizem. Crie um rascunho próprio para o X11 (`$DRAFT_CANCEL`) e use-o lá.
+
 ## Itens verificáveis
 
 ### F1-C1 — Criar evento grava `draft` e não aparece na vitrine nem na API
@@ -213,11 +245,11 @@
 ### X11 — E11 F1→F7 (só evento publicado pode ser cancelado)
 - **Comando / efeito observável:** (verificável a partir da **onda 4**, depois do merge de F7)
   ```
-  # $DRAFT é um evento em rascunho: criado e NÃO publicado. Confirme o status ANTES de tentar
-  # cancelar — publicá-lo antes tornaria o evento `published` e o item se contradiria.
-  psql_catraca "select status from eventos where id='$DRAFT';"                       # draft
-  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT/cancelar" -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select status from eventos where id='$DRAFT';"                       # continua draft
+  # Rascunho PRÓPRIO deste item ($DRAFT_CANCEL), porque o $DRAFT é o que o X06 publica —
+  # ver "Dois rascunhos, não um", no Estado de partida.
+  psql_catraca "select status from eventos where id='$DRAFT_CANCEL';"                 # draft
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$DRAFT_CANCEL/cancelar" -o /dev/null -w '%{http_code}\n'
+  psql_catraca "select status from eventos where id='$DRAFT_CANCEL';"                 # continua draft
   curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/cancelar" -o /dev/null -w '%{http_code}\n'  # published: 303
   ```
 - **Esperado:** cancelar um `draft` → `400` e status segue `draft`; cancelar um `published` → `303`

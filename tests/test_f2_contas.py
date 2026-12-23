@@ -15,8 +15,9 @@ do alicerce) — ver a nota no fim do arquivo:
   rota existe, mas o esqueleto ainda responde "não implementado").
 * F2-C3, X01 -> F1 (`eventos.servico.carregar_evento`).
 * X10 -> F6. * X14 -> F7. * X18 -> F8.
-* As asserções de STATUS `403`/`404` também dependem de uma correção de ALICERCE em
-  `main.py` (ver "Nota de alicerce" abaixo); o corpo já não vaza nada hoje.
+* As asserções de STATUS `403`/`404` DEPENDIAM de uma correção de ALICERCE em `main.py`; ela veio
+  (o `web.pagina` passou a receber o status do erro) e as asserções passam — ver "Nota de alicerce",
+  no fim do arquivo.
 
 Para os testes de escopo, o cenário "evento do organizador A" é montado inserindo a
 linha da tabela `eventos` direto no banco (fixture `banco`), de propósito: assim o
@@ -400,16 +401,15 @@ def test_x18_organizador_b_nao_ve_o_painel_de_a(base_url: str, banco) -> None:
 
 
 # -----------------------------------------------------------------------------
-# Nota de alicerce (dono: maestro — PR de alicerce, não desta feature)
+# Nota de alicerce — RESOLVIDA (fica como registro de quem era a correção)
 #
-# `main.py` (congelado) trata `AcessoNegado` e `NaoEncontrado` com
-# `web.pagina(request, "403.html"/"404.html", ...)`, mas `web.pagina` não recebe
-# status_code — o TemplateResponse sai com 200. Resultado observado por curl:
+# Esta nota registrava um defeito do ALICERCE, não de F2: `main.py` (congelado) tratava
+# `AcessoNegado` e `NaoEncontrado` com `web.pagina(request, "403.html"/"404.html", ...)`, mas
+# `web.pagina` não recebia `status_code`, e a recusa saía com 200:
 #
 #     curl -s -b <cookie do participante> $WEB/organizador/eventos/<id> -o /dev/null -w '%{http_code}'
-#     # 200  (contrato F2-C4 espera 403)
+#     # 200  (o contrato F2-C4 espera 403)
 #
-# O corpo já é a página de recusa, sem dado de evento (a guarda de F2 decide o papel
-# antes de carregar o evento); só o status está errado. Os testes `integra` que
-# afirmam 403/404 passam assim que `main.py` devolver a página com o status do erro
-# (`status_code=exc.status_http`). F2 não toca em `main.py`.
+# O alicerce corrigiu (`web.pagina` passou a receber o status do erro), e as asserções de 403/404
+# desta suíte passam. F2 nunca tocou em `main.py`. A nota fica porque o defeito existiu e porque
+# explicita que a correção não era desta feature.
