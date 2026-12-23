@@ -30,7 +30,7 @@ Há **três comandos**, e eles bastam. Nenhum exige arquivo `.env` nem passo man
 
 Extras: `./scripts/seed.sh` recarrega a seed (idempotente),
 `./scripts/fluxo-do-avaliador.sh` roda os passos 1 a 16 do fluxo do avaliador conferindo
-cada resultado esperado (86 verificações) e `docker compose --profile testes run --rm testes
+cada resultado esperado (92 verificações) e `docker compose --profile testes run --rm testes
 pytest -q /testes` roda a suíte contra o ambiente que já está no ar.
 
 ## Endereços
@@ -86,6 +86,11 @@ pytest -q /testes` roda a suíte contra o ambiente que já está no ar.
 
 ## Como escrever um relatório de avaliação
 
+0. **Antes de tudo, um artefato do visor para não perseguir fantasma.** Os comandos dos contratos
+   usam a variável `$KEY` para o cabeçalho `X-Api-Key`. Algumas ferramentas de leitura desta máquina
+   mascaram o valor desse cabeçalho e o exibem como `***`, deixando a aspa da linha parecer quebrada.
+   O arquivo está correto: use `$KEY`, não substitua o texto, e não registre isso como defeito de
+   contrato — já foi reportado duas vezes e é ruído do visor, não do repositório.
 1. Rode o contrato da feature **como um estranho**: os comandos, na ordem, sem pular.
 2. Registre, no cabeçalho: **data**, **commit avaliado** (`git rev-parse HEAD`),
    **ferramenta** e **modelo**.

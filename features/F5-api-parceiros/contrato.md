@@ -37,7 +37,7 @@ comprados pela API — e o `C1` já com check-in), **E3** cancelado, **E4** e **
 estado serve para ver o produto inteiro, **mas o `E1` do Fluxo termina esgotado** (passo 9): os itens
 que compram em `$E1` (F5-C2, F5-C6 e X07) precisam de um `$E1` **com vaga**.
 
-**Caminho manual — exatamente o estado deste contrato.** Cria `$E1` (publicado, lotação 2, R$ 100,00,
+**Caminho manual — exatamente o estado deste contrato.** Cria `$E1` (publicado, lotação 3, R$ 100,00,
 com vaga), `$E_DRAFT` (rascunho) e `$E_CHEIO` (publicado, lotação 1, lotado por uma compra da API):
 
 ```bash
@@ -58,7 +58,9 @@ criar() {  # nome  lotacao  preco  -> id do evento no stdout (o Location do 303 
   | grep -i '^location:' | sed 's#.*/organizador/eventos/##; s/?.*//' | tr -d '\r'
 }
 
-E1=$(criar "E1 - Jazz no Porão" 2 "100,00")        # publicado, com vaga
+# O `$E1` nasce com lotação 3 porque TRÊS itens compram nele — F5-C2, F5-C6 e X07. Com 2 vagas
+# o terceiro receberia 409 e o contrato não fecharia na ordem escrita.
+E1=$(criar "E1 - Jazz no Porão" 3 "100,00")        # publicado, com vaga
 curl -s -b "$JAR" -o /dev/null -X POST "$WEB/organizador/eventos/$E1/publicar"
 
 E_DRAFT=$(criar "E_DRAFT - Ensaio" 5 "50,00")      # fica em rascunho (não publicar)
@@ -71,6 +73,16 @@ curl -s -o /dev/null -X POST "$API/api/partner/events/$E_CHEIO/purchases" \
 
 echo "E1=$E1 E_DRAFT=$E_DRAFT E_CHEIO=$E_CHEIO"
 ```
+
+**A ordem dos itens que tocam o `$E1`.** O F5-C6(d) **cancela** o `$E1`, e o X07 ainda precisa dele
+publicado e com vaga. A ordem é: `F5-C1 → F5-C2 → F5-C3 → F5-C4 → F5-C5 → X06 → X07 → F5-C6` — só o
+F5-C6 roda depois do cancelamento, porque é ele que cancela. Com o `$E1` de lotação 3, as três compras
+(F5-C2, F5-C6 e X07) cabem.
+
+**Sobre a chave nos comandos deste contrato.** Os comandos usam a variável `$KEY`, definida acima — o
+arquivo está correto. Algumas ferramentas de leitura desta máquina mascaram o valor de um cabeçalho
+`X-Api-Key:` e o exibem como `***`, deixando a aspa da linha parecendo quebrada: é artefato do visor,
+não do contrato. Use `$KEY`; não substitua o texto por outro valor.
 
 Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `ticketId` e o `code`).
 

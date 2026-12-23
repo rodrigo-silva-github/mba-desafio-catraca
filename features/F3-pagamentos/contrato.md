@@ -218,7 +218,7 @@
   T=$(compra_api $EC 4000000000000001)
   espera_status $T confirmed 6 >/dev/null
   echo "gastou $(( ($(date +%s%N) - INICIO) / 1000000 )) ms"     # tem de ser <= 5000
-  echo $(status_do_ingresso $T)                                  # confirmed
+  echo $(status_ticket $T)                                     # confirmed
   docker compose exec -T db psql -U catraca -d catraca -c \
     "select count(*) from ingressos where evento_id='$EC' and status='confirmed';"   # 1
   # (painel — onda 4, F8): curl -s -b /tmp/catraca-f3-orgA.txt "$WEB/organizador/eventos/$EC" | grep -i 'confirmados'
