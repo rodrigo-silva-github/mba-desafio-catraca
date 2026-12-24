@@ -286,18 +286,33 @@ próprio (`$EC`, no X08).
 ### X19 — E19 F4→F1 (a disponibilidade que F1 usa é a que F4 deriva)
 - **Comando / efeito observável:** (verificável a partir da **onda 2**, depois do merge de F4)
   ```
-  # E1 publicado com lotação 3, uma compra CONFIRMADA (cartão 0001) e uma PENDENTE (cartão 0004, que
-  # fica pendente 30–40 s) — as duas ocupando vaga (R05). Rode dentro da janela da pendente.
-  psql_catraca "select count(*) from ingressos where evento_id='$E1' and status in ('pending','confirmed');"   # 2
-  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
-    --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
-    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
-  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
-    --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
-    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
-  psql_catraca "select lotacao from eventos where id='$E1';"                       # 2
+  # Evento PRÓPRIO do item, como o X08 faz com o seu `$EC`: o `$E1` chega ao fim do documento com
+  # três compras confirmadas e cancelado pelo X11, e a pré-condição daqui é OUTRA — uma confirmada e
+  # uma PENDENTE, porque é a pendente ocupando a vaga que prova a contagem de F4 (R05).
+  EX19=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+        --data-urlencode 'nome=E_X19 - Contagem' --data-urlencode 'inicio=2027-05-02T20:00' \
+        --data-urlencode 'local=Porão' --data-urlencode 'lotacao=3' --data-urlencode 'preco=100.00' \
+        -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+        | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$EX19/publicar" -o /dev/null
+  curl -s -X POST "$API/api/partner/events/$EX19/purchases" -H "X-Api-Key: $KEY" \
+    -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x19@example.com","cardNumber":"4000000000000001"}' -o /dev/null   # confirma em 2–5 s
+  sleep 6
+  curl -s -X POST "$API/api/partner/events/$EX19/purchases" -H "X-Api-Key: $KEY" \
+    -H 'Content-Type: application/json' \
+    -d '{"buyerEmail":"x19b@example.com","cardNumber":"4000000000000004"}' -o /dev/null  # fica pendente 30–40 s
+  # (o resto do item roda dentro dessa janela)
+  psql_catraca "select count(*) from ingressos where evento_id='$EX19' and status in ('pending','confirmed');"   # 2
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$EX19/editar" \
+    --data-urlencode 'nome=E_X19 - Contagem' --data-urlencode 'inicio=2027-05-02T20:00' \
+    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'   # 400
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$EX19/editar" \
+    --data-urlencode 'nome=E_X19 - Contagem' --data-urlencode 'inicio=2027-05-02T20:00' \
+    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'   # 303
+  psql_catraca "select lotacao from eventos where id='$EX19';"                     # 2
   ```
-- **Esperado:** `400` para a lotação 1 e `303` para a 2. O que prova a aresta não é a recusa — F1-C5 já a
+- **Esperado:** `400` para a lotação 1 e `303` para a 2, **no evento próprio do item**. O que prova a aresta não é a recusa — F1-C5 já a
   cobre de forma sequencial —, e sim o **número**: são **duas** ocupadas porque a `pending` ocupa (R05), e
   essa derivação é `vagas_ocupadas`, de **F4**. Se F1 contasse por si, a pendente não contaria e a lotação
   1 passaria. Depende de F4 (onda 2). (R03, R05)
@@ -306,10 +321,22 @@ próprio (`$EC`, no X08).
 ### X20 — E20 F1→F2 (a guarda de F2 recorta o evento pelo carregamento de F1)
 - **Comando / efeito observável:**
   ```
-  # 1) evento de A, visto por B logado — e por A
-  curl -s -b /tmp/catraca-f1-orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404
-  curl -s -b /tmp/catraca-f1-orgB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'          # 0
-  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'            # ≥1
+  # Evento PRÓPRIO do item, publicado: o `$E1` já está cancelado quando o X20 roda (o X11 cancela
+  # antes), e a página de um evento cancelado não traz o formulário.
+  EX20=$(curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos" \
+        --data-urlencode 'nome=E_X20 - Recorte' --data-urlencode 'inicio=2027-05-03T20:00' \
+        --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' \
+        -D - -o /dev/null | grep -i '^location:' | tr -d '\r' \
+        | sed 's#.*/organizador/eventos/##; s#[/?].*##')
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$EX20/publicar" -o /dev/null
+  # A sessão de B (organizador da seed) — nenhum outro item deste contrato precisa dela, por isso
+  # ela nasce aqui:
+  curl -s -c /tmp/catraca-f1-orgB.txt -o /dev/null \
+    -d 'email=bruno.organizador@catraca.dev&senha=organizador123' "$WEB/entrar"
+  # 1) o evento de A, visto por B logado — e por A
+  curl -s -b /tmp/catraca-f1-orgB.txt "$WEB/organizador/eventos/$EX20" -o /dev/null -w '%{http_code}\n'   # 404
+  curl -s -b /tmp/catraca-f1-orgB.txt "$WEB/organizador/eventos/$EX20" | grep -c 'E_X20'                   # 0
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$EX20" | grep -c 'name="nome"'             # ≥1
   # 2) um evento que NÃO existe responde igual: é o mesmo caminho de "não achei"
   curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/evt_nao_existe" -o /dev/null -w '%{http_code}\n'   # 404
   ```
