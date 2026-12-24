@@ -300,19 +300,25 @@
 ### X19 — E19 F4→F1 (a contagem que F1 usa para recusar a lotação é esta)
 - **Comando / efeito observável:**
   ```
-  # E10 publicado com lotação 3, uma compra CONFIRMADA (0001) e uma PENDENTE (0004, 30–40 s): as duas
-  # ocupando vaga (R05). Rode enquanto a pendente ainda não virou — depois ela vira `declined` e a vaga
-  # é liberada, e a lotação 1 deixaria de ser menor que o ocupado.
-  psql_catraca "select count(*) from ingressos where evento_id='$E10' and status in ('pending','confirmed');"   # 2
-  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E10/editar" \
-    --data-urlencode 'nome=Jazz X05' --data-urlencode "inicio=$MES_QUE_VEM" \
+  # Evento PRÓPRIO do item, criado e publicado com o helper deste contrato: o `$E10` que o X05 cria
+  # tem lotação 5 e UMA compra confirmada, e este item precisa de lotação 3 com uma confirmada e UMA
+  # PENDENTE — é a pendente ocupando a vaga que prova a contagem (R05). O item roda dentro da janela
+  # da pendente: depois de 30–40 s ela vira `declined`, a vaga é liberada, e a lotação 1 deixaria de
+  # ser menor que o ocupado.
+  EX19=$(novo_evento 3 100.00 "Contagem X19")
+  compra_api "$EX19" 4000000000000001 >/dev/null     # confirma em 2–5 s
+  sleep 6
+  compra_api "$EX19" 4000000000000004 >/dev/null     # fica pendente 30–40 s
+  psql_catraca "select count(*) from ingressos where evento_id='$EX19' and status in ('pending','confirmed');"   # 2
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$EX19/editar" \
+    --data-urlencode 'nome=Contagem X19' --data-urlencode "inicio=$MES_QUE_VEM" \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'   # 400
-  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E10/editar" \
-    --data-urlencode 'nome=Jazz X05' --data-urlencode "inicio=$MES_QUE_VEM" \
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$EX19/editar" \
+    --data-urlencode 'nome=Contagem X19' --data-urlencode "inicio=$MES_QUE_VEM" \
     --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'   # 303
-  psql_catraca "select lotacao from eventos where id='$E10';"                       # 2
+  psql_catraca "select lotacao from eventos where id='$EX19';"                       # 2
   ```
-- **Esperado:** `400` na lotação 1 e `303` na 2 — a recusa de F1 usa a **contagem** que F4 deriva
+- **Esperado:** `400` na lotação 1 e `303` na 2, **no evento próprio do item** — a recusa de F1 usa a **contagem** que F4 deriva
   (`vagas_ocupadas`, R05): são duas porque a `pending` ocupa. Se quem contasse fosse F1, a pendente não
   contaria e a lotação 1 passaria. É a mesma contagem que a vitrine usa para dizer `availableSeats`.
   Depende de F1 (onda 1). (R03, R05)
