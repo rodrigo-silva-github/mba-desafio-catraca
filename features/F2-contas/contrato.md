@@ -7,7 +7,7 @@
   (`contas.guardas`) — o recorte por organizador de R13 reutilizável.
 - **Consome:** nada (base de identidade). Lê `eventos.servico.carregar_evento` (F1) dentro de
   `exigir_evento_do_organizador`.
-- **Relações cobertas:** E01, E03, E10, E14, E18 (itens X01, X03, X10, X14, X18 abaixo).
+- **Relações cobertas:** E01, E03, E10, E14, E18, E20 (itens X01, X03, X10, X14, X18, X20 abaixo).
 
 ## Pré-requisitos de ambiente
 
@@ -180,6 +180,20 @@
   Depende de F8 (onda 4) para o conteúdo do painel e de F1 para a página. (R13, R12)
 - **Evidência a arquivar:** código HTTP e a contagem.
 
+### X20 — E20 F1→F2 (a guarda recorta o evento pelo carregamento de F1)
+- **Comando / efeito observável:**
+  ```
+  # B logado no evento de A, e o mesmo pedido para um evento que não existe
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'          # 0
+  curl -s -b /tmp/catraca-f2-orgB.txt "$WEB/organizador/eventos/evt_nao_existe" -o /dev/null -w '%{http_code}\n'   # 404
+  ```
+- **Esperado:** os dois pedidos de B respondem **`404`**, iguais entre si, e o corpo não traz o nome do
+  evento. É o `404` — em vez de `403` — que mostra que a guarda pergunta o evento a F1
+  (`carregar_evento`) e trata "não é meu" como "não existe", sem revelar que o recurso existe. Depende de
+  F1 (onda 1). (R13, R04)
+- **Evidência a arquivar:** os dois códigos HTTP e as contagens do corpo.
+
 ## Mapa critério → item
 
 | Critério (PRD) | Item(ns) do contrato |
@@ -194,6 +208,7 @@
 | X10 (E10 F2→F6) | X10 |
 | X14 (E14 F2→F7) | X14 |
 | X18 (E18 F2→F8) | X18 |
+| X20 (E20 F1→F2) | X20 |
 
 ## Itens não verificáveis com comando
 

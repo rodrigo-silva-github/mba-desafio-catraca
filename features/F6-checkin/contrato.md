@@ -47,7 +47,7 @@ export KEY=catraca-parceiro-local
 JAR_A=/tmp/catraca-f6-cookA.txt
 JAR_B=/tmp/catraca-f6-cookB.txt
 JAR_P=/tmp/catraca-f6-participante.txt
-MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00 2>/dev/null || python3 -c 'import datetime as d; print((d.date.today()+d.timedelta(days=31)).isoformat()+"T20:00")')   # `date -d` é do GNU date; no macOS a data sai do python3
 
 curl -s -c "$JAR_A" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
 curl -s -c "$JAR_B" -o /dev/null -d 'email=bruno.organizador@catraca.dev&senha=organizador123' "$WEB/entrar"

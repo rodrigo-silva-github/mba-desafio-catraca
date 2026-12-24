@@ -45,7 +45,7 @@ export WEB=http://localhost:8000
 export API=$WEB                 # a API de parceiros vive sob $WEB/api/partner
 export KEY=catraca-parceiro-local
 JAR=/tmp/catraca-f5-cookA.txt
-MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00 2>/dev/null || python3 -c 'import datetime as d; print((d.date.today()+d.timedelta(days=31)).isoformat()+"T20:00")')   # `date -d` é do GNU date; no macOS a data sai do python3
 
 # login do organizador A (dono dos eventos deste contrato)
 curl -s -c "$JAR" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
@@ -148,23 +148,31 @@ Os `$T`/`$C` de F5-C2 saem da própria resposta do `POST …/purchases` (o `tick
 - **Comando / efeito observável:**
   ```
   # as duas GET (a listagem e a consulta do ingresso)
+  # Cada chamada imprime o CÓDIGO e o `error` do corpo: a promessa da rota são os dois juntos, e um
+  # `-o /dev/null` sozinho deixaria o corpo do 401 sem ser observado.
+  sem_chave() { curl -s -o /tmp/f5-corpo.json -w '%{http_code} ' "$1"; jq -r '.error' /tmp/f5-corpo.json; }
+  com_chave_errada() { curl -s -o /tmp/f5-corpo.json -w '%{http_code} ' -H 'X-Api-Key: chave-errada-de-proposito' "$1"; jq -r '.error' /tmp/f5-corpo.json; }
+  # as duas GET (a listagem e a consulta do ingresso)
   for u in "events" "tickets/$T"; do
-    echo -n "sem chave ($u): "; curl -s -o /dev/null -w '%{http_code}\n' "$API/api/partner/$u"
-    echo -n "chave errada ($u): "; curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Api-Key: errada' "$API/api/partner/$u"
+    echo -n "sem chave ($u): "; sem_chave "$API/api/partner/$u"                  # 401 unauthorized
+    echo -n "chave errada ($u): "; com_chave_errada "$API/api/partner/$u"        # 401 unauthorized
   done
   # o POST da compra — a rota é POST: chamá-la com GET devolve 405, não 401
   echo -n "sem chave (POST purchases): "
-  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/api/partner/events/$E1/purchases" \
+  curl -s -o /tmp/f5-corpo.json -w '%{http_code} ' -X POST "$API/api/partner/events/$E1/purchases" \
     -H 'Content-Type: application/json' \
     -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
+  jq -r '.error' /tmp/f5-corpo.json
   echo -n "chave errada (POST purchases): "
-  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/api/partner/events/$E1/purchases" \
-    -H 'X-Api-Key: errada' -H 'Content-Type: application/json' \
+  curl -s -o /tmp/f5-corpo.json -w '%{http_code} ' -X POST "$API/api/partner/events/$E1/purchases" \
+    -H 'X-Api-Key: chave-errada-de-proposito' -H 'Content-Type: application/json' \
     -d '{"buyerEmail":"x@example.com","cardNumber":"4000000000000001"}'
+  jq -r '.error' /tmp/f5-corpo.json
   ```
 - **Esperado:** as seis chamadas respondem `401` com corpo `{"error":"unauthorized"}` (as `GET` e o
   `POST`; para o `POST`, enviar também um corpo válido para provar que o 401 vem antes de tudo).
-- **Evidência a arquivar:** a saída do laço com os seis códigos.
+- **Evidência a arquivar:** a saída do laço com os seis pares **código + `error`** — é o par que o
+  contrato fixo promete, e não só o código.
 
 ### F5-C6 — Compra pela API conta em lotação, painel, check-in e cancelamento
 - **Comando / efeito observável:** comprar E1 pela API; em seguida: (a) `GET /api/partner/events`

@@ -76,8 +76,9 @@ Os caminhos dos artefatos seguem `features/<ID>-<slug>/{spec.md,plano.md,contrat
 
 - **Provê:** o recurso Evento com seus invariantes (R01, R02, R03), a listagem pública usada pela
   vitrine e pela API de parceiros (R02), e a página de gestão com URL própria (R04).
-- **Consome:** identidade e sessão do organizador de **F2**; apresentação da listagem com
-  disponibilidade de **F4**.
+- **Consome:** identidade e sessão do organizador de **F2** (E01); a contagem de **vagas ocupadas** de
+  **F4** (`vagas_ocupadas`, E19), usada na listagem — para dizer que o evento esgotou — e no ramo de R03
+  de `editar_evento`, para recusar uma lotação menor que o ocupado.
 - **Regras:** R01, R02, R03, R04.
 
 ### F2 — Contas, sessão e escopo de acesso
@@ -85,7 +86,10 @@ Os caminhos dos artefatos seguem `features/<ID>-<slug>/{spec.md,plano.md,contrat
 - **Provê:** cadastro de participante, entrada, saída, sessão persistida, e as guardas de autorização
   `exigir_participante` / `exigir_organizador`; o recorte por organizador (R13) entregue como
   dependência reutilizável pelas features que expõem página de gestão.
-- **Consome:** nada (é a base de identidade do sistema).
+- **Consome:** o carregamento do evento de **F1** (`carregar_evento`, E20), dentro de
+  `exigir_evento_do_organizador`, para devolver `404` quando o evento não é do organizador logado. É uma
+  **leitura**, não uma posse: F2 continua sendo a base de identidade do sistema e não depende de F1 para
+  existir.
 - **Regras:** R13 (e o cadastro de participante do brief).
 
 ### F3 — Pagamentos: gateway simulado e resposta assíncrona
@@ -187,6 +191,13 @@ Arestas declaradas, com o artefato que atravessa:
 | E16 | F4 → F8 | contagens por status e preço vigente por compra |
 | E17 | F7 → F8 | contagem de estornados e disponibilidade zero |
 | E18 | F2 → F8 | guarda de organizador |
+| E19 | F4 → F1 | `vagas_ocupadas` (contagem de `pending` + `confirmed`), na listagem e no ramo de R03 de `editar_evento` |
+| E20 | F1 → F2 | `carregar_evento`, lido pela guarda `exigir_evento_do_organizador` para recortar o evento do organizador |
+
+Quais são as arestas que **não** seguem a ordem das ondas: E19 (F1, onda 1, lê de F4, onda 2) e E20 (duas
+features da mesma onda, F2 lendo de F1). As duas existem porque `vagas_ocupadas` e `carregar_evento` estão
+no **congelamento da seção 9**, antes de qualquer implementação: o que atravessa é a assinatura, e a
+implementação de F4 veio depois sem mudá-la. Cada aresta tem o seu critério cross-feature na seção 7.2.
 
 ## 6. Ondas (waves)
 
@@ -195,7 +206,7 @@ são implementadas **ao mesmo tempo**, cada uma na sua branch/worktree, e integr
 
 | Onda | Features | Paralela? | Por quê nesta ordem |
 |---|---|---|---|
-| 1 | **F1, F2, F3** | **sim (3 features)** | as três não têm dependência entre si *na direção da implementação*: F2 é a base de identidade, F1 é o recurso Evento e F3 é o gateway + caminho de resposta. As interfaces congeladas no alicerce (seção 9) permitem que cada uma avance sem esperar as outras. |
+| 1 | **F1, F2, F3** | **sim (3 features)** | há dependência declarada entre elas — F2 lê `carregar_evento` de F1 (E20), e F1 lê `vagas_ocupadas` de F4 (E19), que só chega na onda 2 —, mas todas passam por assinaturas **congeladas no alicerce** (seção 9), então cada uma avança sem esperar a implementação da outra. F3 é o gateway + caminho de resposta, e não lê nada das outras duas. |
 | 2 | F4 | não | consome as três da onda 1 ao mesmo tempo; é onde o inventário transacional nasce e é o ponto de maior risco de R07. |
 | 3 | **F5, F6** | **sim (2 features)** | ambas consomem F4 e atacam superfícies diferentes (API JSON × página de gestão). |
 | 4 | **F7, F8** | **sim (2 features)** | as duas penduram na página de gestão e compartilham a transição de status do cancelamento; o handoff é o modelo de status congelado na onda 1. |
@@ -317,6 +328,8 @@ observável na interface. A coluna **Onda** diz quando ele passa a ser verificá
 | X16 | E16 F4→F8 | Depois de três compras confirmadas de R$ 100, R$ 100 e R$ 150 no mesmo evento, o painel mostra Confirmados 3 e Receita R$ 350,00. | R03, R12 |
 | X17 | E17 F7→F8 | No evento cancelado, o painel mostra Estornados igual ao número de confirmados antes do cancelamento e Vagas disponíveis 0. | R05, R11, R12 |
 | X18 | E18 F2→F8 | O organizador B não vê nenhum número do painel de um evento de A, nem pela lista nem pela URL direta. | R13, R12 |
+| X19 | E19 F4→F1 | Com duas vagas ocupadas — uma `confirmed` e uma `pending` (que ocupa, R05) —, reduzir a lotação do evento para 1 é recusado e para 2 é aceito: a conta que F1 usa é a que F4 deriva. | R03, R05 |
+| X20 | E20 F1→F2 | O organizador B, logado, recebe `404` **sem o nome do evento** na URL de gestão do evento de A — e não `403`, que denunciaria a existência do recurso —, enquanto A recebe o formulário: a guarda de F2 recorta o evento pelo carregamento de F1. | R13, R04 |
 
 ### 7.3 Cobertura das regras
 
@@ -324,9 +337,9 @@ observável na interface. A coluna **Onda** diz quando ele passa a ser verificá
 |---|---|
 | R01 | F1-C1, F1-C2, F1-C3 |
 | R02 | F1-C1, F1-C4, F5-C1, F5-C3, X02, X06, X11 |
-| R03 | F1-C5, F1-C6, F4-C6, F8-C2, X02, X16 |
-| R04 | F1-C7, X01, X08, X15 |
-| R05 | F4-C1, F4-C2, F4-C4, F4-C5, F5-C1, F5-C6, F8-C4, X06, X07, X17 |
+| R03 | F1-C5, F1-C6, F4-C6, F8-C2, X02, X16, X19 |
+| R04 | F1-C7, X01, X08, X15, X20 |
+| R05 | F4-C1, F4-C2, F4-C4, F4-C5, F5-C1, F5-C6, F8-C4, X06, X07, X17, X19 |
 | R06 | F3-C3, F4-C1, F4-C2, F5-C2, X02, X04, X07 |
 | R07 | F4-C3, F4-C4, F5-C3 |
 | R08 | F3-C4, F3-C5, F4-C2, X05 |
@@ -334,7 +347,7 @@ observável na interface. A coluna **Onda** diz quando ele passa a ser verificá
 | R10 | F6-C1, F6-C2, F6-C3, F6-C4, X08, X09, X10 |
 | R11 | F3-C6, F4-C5, F7-C1, F7-C2, F7-C3, F7-C4, X11, X12, X13, X14, X17 |
 | R12 | F5-C6, F6-C2, F8-C1, F8-C2, F8-C3, F8-C4, F8-C5, X05, X15, X16, X17, X18 |
-| R13 | F2-C3, F2-C4, F2-C5, F7-C4, X01, X10, X14, X18 |
+| R13 | F2-C3, F2-C4, F2-C5, F7-C4, X01, X10, X14, X18, X20 |
 
 ## 8. Fora de escopo do projeto (não do produto)
 
