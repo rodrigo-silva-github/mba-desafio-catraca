@@ -73,7 +73,10 @@ falhas: 0
 ## O que fica depois
 
 Duas arestas novas no PRD significam **dois critérios novos** (X19 e X20): o entregável passa de 81
-para **83 itens de contrato**. Como os contratos de F1, F2, F3, F4, F5, F6, F7 e F8 foram tocados
+para **85 itens de contrato** — a conta é por **posição de item nos contratos**, e é por isso que dois
+critérios novos somam **quatro** posições: X19 em F1 e em F4, X20 em F1 e em F2 (o mesmo critério é
+executado pelos dois lados da aresta, como já acontecia com X01 em F1 e F2). Como os contratos de F1,
+F2, F3, F4, F5, F6, F7 e F8 foram tocados
 (achados 1, 2, 5 e 7), os relatórios vigentes deixam de atestar o contrato **vigente** — a mesma
 situação do P1 da auditoria externa —, e a rodada 4 de avaliação cobre as oito features. Os
 relatórios das rodadas 1 a 3 continuam onde estão: relatório não se edita.

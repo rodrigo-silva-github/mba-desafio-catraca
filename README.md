@@ -237,9 +237,11 @@ o encontro delas que derrubou a primeira tentativa do produto.
 Ferramenta usada nesta entrega: **Hermes Agent** (subagentes de contexto isolado); o
 modelo de cada execução está no cabeçalho do relatório correspondente.
 
-**O que saiu das avaliações.** Oito features, **81 itens de contrato avaliados, 0
-reprovados** em **cada uma das três rodadas**: a leva 1 (F1 a F4, contra `354bbaf`), a leva 2
-(F5 a F8, contra `bc070c9`) e a **terceira rodada**, contra os contratos vigentes. O achado
+**O que saiu das avaliações.** Oito features, **85 itens de contrato avaliados, 0
+reprovados** em **cada uma das quatro rodadas**: a leva 1 (F1 a F4, contra `354bbaf`), a leva 2
+(F5 a F8, contra `bc070c9`), a **terceira rodada** e a **quarta**, nascida da auditoria integral —
+que levantou sete pendências, mexeu nos contratos das oito features e fez a contagem subir de 81
+para 85 posições de item (X19 em F1 e em F4; X20 em F1 e em F2). O achado
 mais útil não foi defeito do produto, foi defeito dos **próprios contratos**, que os
 avaliadores encontraram porque os executaram como um estranho executaria. Um deles vale
 como exemplo, porque era invisível lendo o contrato: os comandos gravavam a sessão em

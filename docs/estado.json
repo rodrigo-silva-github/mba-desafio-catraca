@@ -1,7 +1,7 @@
 {
   "projeto": "Catraca",
   "descricao": "MVP de venda de ingressos para eventos pequenos, construído em modo agente sobre o brief da fundadora.",
-  "atualizadoEm": "2026-12-24T00:02:40Z",
+  "atualizadoEm": "2026-12-24T01:58:00Z",
   "branch": "main",
   "ondas": [
     {
@@ -64,9 +64,18 @@
         "itensReprovados": 0,
         "nota": "Rodada nascida do P1 da auditoria externa: os relatórios das duas levas anteriores atestavam commits anteriores às correções de contrato, e o brief pede o relatório mais recente aprovando os itens do contrato VIGENTE. Os oito relatórios anteriores continuam onde estavam — relatório não se edita.",
         "pullRequest": 22
+      },
+      {
+        "id": "leva-4",
+        "commitAvaliado": "F1 em bc05790 e F4 em acc793b (rodadas 5); F2, F3, F5, F6, F7 e F8 em 47139be",
+        "features": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"],
+        "itensAprovados": 85,
+        "itensReprovados": 0,
+        "nota": "Rodada nascida da auditoria integral: ela levantou sete pendências, e os contratos das oito features mudaram — as arestas E19/E20 com os critérios X19/X20, três comandos que não observavam o que prometiam (F4-X09, F5-C5, F7-C2), a definição da medição do X05 e a portabilidade das linhas de data. Dois itens novos (X19 em F1 e em F4) ficaram sem criar o evento que a pré-condição deles pedia: a rodada 4 aprovou os dois NO SENTIDO, com ressalva, o produto estava certo, e a correção da escrita (PR #26 e #27) gerou as rodadas 5 do F1 e do F4 — mesmo veredito, agora rodando ao pé da letra. Os relatórios da rodada 4 de F1 e F4 ficam onde estão: relatório não se edita, e a rodada 5 é outro documento.",
+        "pullRequest": 28
       }
     ],
-    "nota": "81 itens aprovados e 0 reprovados em cada uma das três levas. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios CONTRATOS — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, itens autocontraditórios, variável nunca definida. Nenhum era defeito do produto. Corrigidos em PRs de alcance (#14, #17, #20, #21), cada comando corrigido rodado de verdade antes do commit. A terceira rodada mostrou o mecanismo funcionando ao contrário também: a correção do contrato do F1 errou a raiz na primeira tentativa e a reavaliação reprovou dois itens — com o produto certo nos dois —, o que levou a uma correção nova e a uma terceira avaliação do F1."
+    "nota": "85 itens na leva mais recente (81 na terceira), 0 reprovados em cada uma das quatro levas. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios CONTRATOS — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, itens autocontraditórios, variável nunca definida. Nenhum era defeito do produto. Corrigidos em PRs de alcance (#14, #17, #20, #21), cada comando corrigido rodado de verdade antes do commit. A terceira rodada mostrou o mecanismo funcionando ao contrário também: a correção do contrato do F1 errou a raiz na primeira tentativa e a reavaliação reprovou dois itens — com o produto certo nos dois —, o que levou a uma correção nova e a uma terceira avaliação do F1."
   },
   "features": [
     {
