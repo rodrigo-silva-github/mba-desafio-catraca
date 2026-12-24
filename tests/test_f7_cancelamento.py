@@ -330,9 +330,17 @@ def test_x13_resposta_tardia_do_gateway_nao_tira_o_cancelado(
         limite=limite,
     )
 
-    # o veredito tardio foi mesmo "declined"...
+    # o veredito tardio foi mesmo "declined" e foi ENTREGUE ao produto — o resultado
+    # sozinho só diz que a decisão existia no gateway; quem prova a entrega é o
+    # `entregue`, que o gateway marca quando o callback volta com 2xx.
+    def entregue() -> bool:
+        atual = _cobranca_do_gateway(url_do_gateway, referencia)
+        return atual is not None and atual.get("entregue") is True
+
+    esperar(entregue, limite=10.0)
     cobranca = _cobranca_do_gateway(url_do_gateway, referencia)
     assert cobranca is not None and cobranca["resultado"] == "declined", cobranca
+    assert cobranca["entregue_em"] is not None, cobranca
 
     # ...e ainda assim o ingresso NÃO ressuscita: continua cancelado (R11/X13)
     assert (

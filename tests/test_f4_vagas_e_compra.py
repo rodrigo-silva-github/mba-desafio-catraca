@@ -390,7 +390,24 @@ def test_x05_aprovado_sai_de_pending_para_confirmed(base_url: str, banco) -> Non
                 == "confirmed"
             )
 
+        # A espera é folgada de propósito: quem mede o teto do critério é o delta do
+        # banco, logo abaixo, que não tem a latência da sondagem.
         esperar(confirmou, limite=15.0)
+
+        # X05: da criação do ingresso (a compra) até a resposta do gateway ser
+        # registrada — `criado_em` e `resposta_do_gateway_em` são `now()` do mesmo
+        # relógio (o do banco), então o delta é a latência real.
+        linha = banco.um(
+            "select status, criado_em, resposta_do_gateway_em"
+            "  from ingressos where evento_id = %s",
+            (evento,),
+        )
+        assert linha["status"] == "confirmed"
+        latencia = (linha["resposta_do_gateway_em"] - linha["criado_em"]).total_seconds()
+        assert latencia <= 5.0, (
+            f"X05: o ingresso confirmou em {latencia * 1000:.0f} ms,"
+            " acima dos 5 000 ms do critério"
+        )
         assert _ocupadas(banco, evento) == 1
 
 
