@@ -1,5 +1,10 @@
 # Avaliação independente e verificação final
 
+> **Nota de 2026-12-24.** Este documento é o registro da verificação do fechamento da terceira
+> rodada, quando o entregável tinha **81 itens**. Depois dele veio a auditoria integral: sete
+> pendências corrigidas (PR #25), dois critérios novos (X19 e X20) e a **quarta rodada**, que fechou
+> com **85 itens, 0 reprovados**. O número abaixo vale para o momento que este arquivo descreve.
+
 Saídas cruas das duas coisas que provam a entrega: a avaliação de cada feature por um agente
 de contexto vazio, e o fluxo do avaliador do brief rodado do zero contra a `main` final.
 

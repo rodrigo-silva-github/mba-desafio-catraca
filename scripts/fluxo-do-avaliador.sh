@@ -5,6 +5,12 @@
 #
 #   WEB=http://localhost:8000 KEY=catraca-parceiro-local ./scripts/fluxo-do-avaliador.sh
 #
+# Se você mover alguma porta no `docker compose`, diga onde cada coisa ficou: `WEB` é o produto e
+# `GW` é o gateway simulado (`http://localhost:8099` é o padrão). O gateway é lido direto em UM
+# ponto — o X13, que pergunta a ele se a resposta tardia foi entregue —, e é o único item que não
+# passa pelo produto: com o `GW` errado ele responde vazio e a verificação falha por endereço, não
+# por comportamento.
+#
 # Contra um banco já usado, passe SUFIXO (ver adiante). Nos gates este script roda como
 # tests/test_fluxo_do_avaliador.py, depois dos testes de feature — por isso o sufixo.
 #
@@ -453,15 +459,22 @@ verificar "deslogado no endereço de E1" "303" "$(com_web_status "$TMP/vazio.txt
 titulo "Passo 12 — E3: uma compra lenta (0003) e uma rápida (0001), e o cancelamento no meio"
 E3=$(criar_evento "$JAR_A" "$NOME_E3" "$MES_QUE_VEM" "Sala 3" 5 "50,00")
 publicar "$JAR_A" "$E3" >/dev/null
-verificar "compra com o cartão 0003 (T5)" "202" "$(api_post "$E3" 4000000000000003 t5@example.com)"
-T5=$(ticket_id)
-INICIO_T5=$SECONDS
+# A ORDEM aqui é o que torna o passo determinístico. O que ele exige é que o cancelamento aconteça
+# ANTES da resposta do cartão 0003 — que chega em 30–40 s no modo normal e em 3–4 s no modo rápido
+# (`GATEWAY_SPEED=rapido` divide o atraso por 10, ADR 0005). Por isso a compra do cartão RÁPIDO
+# (0001) vem primeiro, com a espera da confirmação dela, e só depois a do lento, seguida do
+# cancelamento: assim o intervalo entre a compra lenta e o cancelamento é de uma requisição, e não
+# do tempo que a máquina levar para confirmar o outro ingresso — sob carga, esse tempo pode passar
+# dos 3 s do modo rápido e o cancelamento perderia a corrida (que é o que o gate viu acontecer).
 verificar "compra com o cartão 0001 (T6)" "202" "$(api_post "$E3" 4000000000000001 t6@example.com)"
 T6=$(ticket_id)
 verificar_confirmacao "T6" "$(confirmar_em_ate_5s "$T6")"
 C6=$(api "$API/tickets/$T6" | grep -o '"code":"[^"]*"' | cut -d'"' -f4)
+verificar "compra com o cartão 0003 (T5)" "202" "$(api_post "$E3" 4000000000000003 t5@example.com)"
+T5=$(ticket_id)
+INICIO_T5=$SECONDS
 nota "E3 = $E3, T5 = $T5, T6 = $T6, C6 = $C6"
-nota "cancelando E3 aos $((SECONDS - INICIO_T5)) s da compra de T5 (o 0003 responde entre 30 e 40 s)"
+nota "cancelando E3 aos $((SECONDS - INICIO_T5)) s da compra de T5 (o 0003 responde entre 30 e 40 s, ou 2–4 s no modo rápido)"
 verificar "cancelar E3" "303" \
   "$(com_web_status "$JAR_A" -X POST "$WEB/organizador/eventos/$E3/cancelar")"
 
