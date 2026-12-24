@@ -5,8 +5,8 @@
   `vagas_disponiveis`, `abrir_compra`), a vitrine com a compra do participante e "Meus ingressos".
 - **Consome:** Evento e seus `status`/`preco_centavos`/`lotacao` de **F1**; sessão do participante de
   **F2**; o resultado do pagamento de **F3**.
-- **Relações cobertas:** E02, E03, E04, E05, E07, E09, E12, E16 (itens X02, X03, X04, X05, X07, X09,
-  X12, X16 abaixo).
+- **Relações cobertas:** E02, E03, E04, E05, E07, E09, E12, E16, E19 (itens X02, X03, X04, X05, X07,
+  X09, X12, X16, X19 abaixo).
 
 ## Pré-requisitos de ambiente
 
@@ -209,16 +209,23 @@
 - **Comando / efeito observável:** (status na **onda 2**; a parte do painel, na **onda 4**)
   ```
   E10=$(novo_evento 5 100.00 "Jazz X05")
-  INICIO=$(date +%s%N)                        # o teto de X05 conta da COMPRA
   T=$(compra_api $E10 4000000000000001)
   espera_status $T confirmed 6 >/dev/null
-  echo "gastou $(( ($(date +%s%N) - INICIO) / 1000000 )) ms"     # tem de ser <= 5000
+  # O teto NÃO se mede pelo relógio de quem sonda: `espera_status` dorme entre consultas, então o
+  # instante OBSERVADO chega depois da transição real e uma confirmação dentro do teto apareceria
+  # fora dele. O número que X05 cobra é o intervalo que o PRODUTO registrou — os dois `now()` do
+  # mesmo relógio (o do banco), do nascimento do ingresso até o registro da resposta do gateway:
+  psql_catraca "select round(extract(epoch from (resposta_do_gateway_em - criado_em)) * 1000) from ingressos where id='$T';"   # ≤ 5000
   psql_catraca "select count(*) from ingressos where evento_id='$E10' and status='confirmed';"   # 1
   # (painel — onda 4): curl -s -b /tmp/catraca-f4-orgA.txt "$WEB/organizador/eventos/$E10" | grep -i 'confirmados'
   ```
 - **Esperado:** com o final `0001`, o ingresso **transiciona** de `pending` para `confirmed`, **em até
-  5 000 ms medidos da compra**, e conta em Confirmados. O tempo impresso é o que X05 cobra — esperar
-  até virar com teto folgado provaria a transição, não o teto. O atraso de 2–5 s do gateway é
+  5 000 ms medidos da compra**, e conta em Confirmados. O número cobrado é o intervalo que o produto
+  registra — da criação do ingresso (`criado_em`) ao registro da resposta (`resposta_do_gateway_em`), os
+  dois do relógio do banco —, e não o relógio da sondagem, que dorme entre consultas e infla o intervalo
+  observado (medido assim, o mesmo ingresso já apareceu em 5 638 ms dentro do teto). Fora do intervalo
+  fica a autenticação e a validação do POST, que rodam antes de a transação abrir. Esperar até virar com
+  teto folgado provaria a transição, não o teto. O atraso de 2–5 s do gateway é
   sorteado com o teto em 4,5 s, para a volta do callback caber dentro do mesmo limite de 5 s (ver
   `gateway/gateway/regras.py`, `MARGEM_DO_CALLBACK`). (R08, R12)
 - **Evidência a arquivar:** o status, o tempo gasto em ms e a contagem.
@@ -242,11 +249,21 @@
   sleep 6
   C=$(psql_catraca "select codigo from ingressos where evento_id='$E12' order by criado_em desc limit 1;" | ...)  # extraia o código
   EB=$(novo_evento 3 10.00 "Outro Evento")
-  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E12/check-in" --data-urlencode "codigo=$C"   # Entrada liberada
-  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$EB/check-in" --data-urlencode "codigo=$C"    # Ingresso inválido para este evento
+  # O POST do check-in responde 303 SEM corpo: a mensagem viaja no `Location`. Um `curl` que não siga o
+  # redirecionamento não imprime mensagem nenhuma — por isso o helper busca a página apontada.
+  mensagem_do_checkin() { # evento  codigo -> a mensagem da página de gestão
+    local destino url
+    destino=$(curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$1/check-in" \
+      --data-urlencode "codigo=$2" -D - -o /dev/null | sed -n 's/^[Ll]ocation: //p' | tr -d '\r')
+    case "$destino" in http*) url=$destino ;; *) url="$WEB$destino" ;; esac   # o Location vem relativo
+    curl -s -b /tmp/catraca-f4-orgA.txt "$url" | grep -o 'Entrada liberada\|Ingresso inválido para este evento'
+  }
+  mensagem_do_checkin "$E12" "$C"     # Entrada liberada
+  mensagem_do_checkin "$EB" "$C"      # Ingresso inválido para este evento
   ```
-- **Esperado:** o mesmo código exibido em "Meus ingressos" libera a entrada no evento dele e é recusado no
-  check-in de outro evento. Depende de F6 (onda 3). (R09, R10)
+- **Esperado:** o mesmo código exibido em "Meus ingressos" libera a entrada no evento dele (o `303` aponta
+  para a página de gestão já com "Entrada liberada") e é recusado no check-in de outro evento ("Ingresso
+  inválido para este evento"). As duas mensagens são lidas na página, não no corpo do `303`, que é vazio. Depende de F6 (onda 3). (R09, R10)
 - **Evidência a arquivar:** as duas mensagens do check-in.
 
 ### X12 — E12 F4→F7 (o cancelamento transiciona exatamente os ingressos que F4 criou)
@@ -280,6 +297,27 @@
   compra). Depende de F8 (onda 4). (R03, R12)
 - **Evidência a arquivar:** o trecho do painel.
 
+### X19 — E19 F4→F1 (a contagem que F1 usa para recusar a lotação é esta)
+- **Comando / efeito observável:**
+  ```
+  # E10 publicado com lotação 3, uma compra CONFIRMADA (0001) e uma PENDENTE (0004, 30–40 s): as duas
+  # ocupando vaga (R05). Rode enquanto a pendente ainda não virou — depois ela vira `declined` e a vaga
+  # é liberada, e a lotação 1 deixaria de ser menor que o ocupado.
+  psql_catraca "select count(*) from ingressos where evento_id='$E10' and status in ('pending','confirmed');"   # 2
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E10/editar" \
+    --data-urlencode 'nome=Jazz X05' --data-urlencode "inicio=$MES_QUE_VEM" \
+    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'   # 400
+  curl -s -b /tmp/catraca-f4-orgA.txt -X POST "$WEB/organizador/eventos/$E10/editar" \
+    --data-urlencode 'nome=Jazz X05' --data-urlencode "inicio=$MES_QUE_VEM" \
+    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'   # 303
+  psql_catraca "select lotacao from eventos where id='$E10';"                       # 2
+  ```
+- **Esperado:** `400` na lotação 1 e `303` na 2 — a recusa de F1 usa a **contagem** que F4 deriva
+  (`vagas_ocupadas`, R05): são duas porque a `pending` ocupa. Se quem contasse fosse F1, a pendente não
+  contaria e a lotação 1 passaria. É a mesma contagem que a vitrine usa para dizer `availableSeats`.
+  Depende de F1 (onda 1). (R03, R05)
+- **Evidência a arquivar:** os dois códigos HTTP, a contagem de ocupadas e a lotação final.
+
 ## Mapa critério → item
 
 | Critério (PRD) | Item(ns) do contrato |
@@ -298,6 +336,7 @@
 | X09 (E09 F4→F6) | X09 |
 | X12 (E12 F4→F7) | X12 |
 | X16 (E16 F4→F8) | X16 |
+| X19 (E19 F4→F1) | X19 |
 
 ## Itens não verificáveis com comando
 

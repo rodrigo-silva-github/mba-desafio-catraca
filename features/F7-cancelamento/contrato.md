@@ -48,7 +48,7 @@ export KEY=catraca-parceiro-local
 export GW=http://localhost:8099     # gateway simulado (para inspecionar as cobranças no X13)
 JAR_A=/tmp/catraca-f7-cookA.txt
 JAR_B=/tmp/catraca-f7-cookB.txt
-MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00 2>/dev/null || python3 -c 'import datetime as d; print((d.date.today()+d.timedelta(days=31)).isoformat()+"T20:00")')   # `date -d` é do GNU date; no macOS a data sai do python3
 NOME_E3="E3 - Workshop"
 
 curl -s -c "$JAR_A" -o /dev/null -d 'email=ana.organizadora@catraca.dev&senha=organizador123' "$WEB/entrar"
@@ -61,6 +61,19 @@ criar() {  # nome lotacao preco -> id do evento
   | grep -i '^location:' | sed 's#.*/organizador/eventos/##; s/?.*//' | tr -d '\r'
 }
 publicar() { curl -s -b "$JAR_A" -o /dev/null -X POST "$WEB/organizador/eventos/$1/publicar"; }
+status_ticket() { curl -s -H "X-Api-Key: $KEY" "$API/api/partner/tickets/$1" | jq -r '.status'; }
+# `espera_status` consulta até o status virar, com teto generoso: o critério é o TEMPO (medido logo
+# adiante, em segundos), não a paciência da sondagem — a mesma função que os contratos de F3 e F4
+# definem. Sem ela, um comando de F7-C2 chamava algo que o contrato não definia.
+espera_status() {  # $1=ticket $2=alvo $3=limite_s
+  local fim=$(( $(date +%s) + $3 )) s
+  while :; do
+    s=$(status_ticket "$1")
+    [ "$s" = "$2" ] && { echo "$s"; return 0; }
+    [ "$(date +%s)" -ge "$fim" ] && { echo "$s (não virou $2 em $3 s)"; return 1; }
+    sleep 0.5
+  done
+}
 comprar_api() { curl -s -X POST "$API/api/partner/events/$1/purchases" \
   -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
   -d "{\"buyerEmail\":\"$2@example.com\",\"cardNumber\":\"$3\"}" | jq -r '.ticketId'; }
@@ -113,9 +126,11 @@ corrida da resposta tardia, deixa de exercitar o caso `pending → cancelled`.
   cancelamento — e o tempo é **medido**, não presumido: o relógio começa no POST do cancelamento de E3
   (F7-C1) e para quando os dois status viram.
   ```
-  # imediatamente ANTES do POST do cancelamento (F7-C1):  INICIO=$(date +%s%N)
-  # depois de `espera_status $T6 refunded 10` e `espera_status $T5 cancelled 10`:
-  echo "gastou $(( ($(date +%s%N) - INICIO) / 1000000 )) ms"    # tem de ser <= 10000
+  INICIO=$(date +%s)       # imediatamente ANTES do POST do cancelamento (F7-C1); segundos bastam, e
+                           # `date +%s` existe em qualquer lugar (`%N` é extensão do GNU date)
+  espera_status "$T6" refunded 10
+  espera_status "$T5" cancelled 10
+  echo "gastou $(( $(date +%s) - INICIO )) s"     # tem de ser <= 10
   ```
 - **Evidência a arquivar:** os dois status, o tempo gasto em ms e a contagem por status no banco.
 

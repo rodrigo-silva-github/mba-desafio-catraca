@@ -133,7 +133,17 @@ esperar_status() { # ticket  alvo  segundos
   printf '%s' "$atual"
 }
 
-agora_ms() { printf '%s' "$(( $(date +%s%N) / 1000000 ))"; }
+# Um relógio de parede em milissegundos não é mais necessário: o teto de X05 é medido pelos
+# instantes do banco (abaixo). O que sobra é limite de paciência da sondagem, e para isso o
+# segundo cheio basta — `date +%s` existe em qualquer lugar, ao contrário do `%N`, que é
+# extensão do GNU date e não existe no macOS (que o brief admite).
+agora_ms() { printf '%s' "$(( $(date +%s) * 1000 ))"; }
+
+# `date -d` também é extensão do GNU date. A conta de datas sai do python3, que este script
+# já usa para ler o JSON do gateway — nenhuma dependência nova.
+data_daqui_a() { # dias (negativo para o passado)
+  python3 -c 'import datetime as d, sys; print((d.date.today() + d.timedelta(days=int(sys.argv[1]))).isoformat() + "T20:00")' "$1"
+}
 
 # O teto de 5 s de X05/R08 medido pelos instantes que o PRODUTO persistiu — os dois
 # `now()` do MESMO relógio (o do banco), do nascimento do ingresso (o POST da compra) até
@@ -147,24 +157,38 @@ agora_ms() { printf '%s' "$(( $(date +%s%N) / 1000000 ))"; }
 # Dois caminhos, um por contexto, os dois lendo o MESMO delta: de dentro da rede do compose
 # (quando este script roda como teste) há psycopg e `DATABASE_URL`, mas não há `docker`; na
 # máquina do avaliador é o contrário. Devolve -1 se o produto ainda não registrou a resposta.
-latencia_da_confirmacao_ms() { # ingresso (id ou código)
+# Consulta ao banco do produto pelo caminho que existe em cada contexto, e devolve a
+# primeira coluna da primeira linha sem espaços (vazio quando não há linha).
+consulta_ao_banco() { # sql
   local saida
-  local sql="select coalesce(round(extract(epoch from (resposta_do_gateway_em - criado_em)) * 1000)::text, '-1') from ingressos where id = '$1' or codigo = '$1';"
   if python3 -c 'import psycopg' 2>/dev/null; then
-    saida=$(SQL="$sql" python3 -c '
+    saida=$(SQL="$1" python3 -c '
 import os, psycopg
 with psycopg.connect(os.environ["DATABASE_URL"]) as cx:
     linha = cx.execute(os.environ["SQL"]).fetchone()
-print(linha[0] if linha else "-1")
+print(linha[0] if linha else "")
 ' 2>/dev/null)
   else
-    saida=$(SQL="$sql" docker compose -p "${COMPOSE_PROJECT_NAME:-catraca}" exec -T -e SQL db \
+    saida=$(SQL="$1" docker compose -p "${COMPOSE_PROJECT_NAME:-catraca}" exec -T -e SQL db \
       sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$SQL"' 2>/dev/null)
   fi
-  # Sem linha (ingresso inexistente) o `coalesce` não ajuda: a consulta devolve VAZIO, e um
-  # vazio quebraria a comparação numérica. Quem não tem número vira -1.
-  saida=$(printf '%s' "$saida" | tr -d '[:space:]')
-  printf '%s' "${saida:--1}"
+  printf '%s' "$(printf '%s' "$saida" | tr -d '[:space:]')"
+}
+
+# O que este delta NÃO inclui, dito com clareza: a autenticação e a validação do POST (a
+# guarda de participante e a checagem do cartão, em `compra/rotas.py`) acontecem ANTES de a
+# transação abrir, e `criado_em` nasce com o INSERT. São milissegundos de leitura de sessão e
+# de formulário — mas o tempo percebido por quem compra é um pouco maior que o delta.
+latencia_da_confirmacao_ms() { # ingresso (id ou código)
+  local n
+  n=$(consulta_ao_banco "select coalesce(round(extract(epoch from (resposta_do_gateway_em - criado_em)) * 1000)::text, '-1') from ingressos where id = '$1' or codigo = '$1';")
+  printf '%s' "${n:--1}"
+}
+
+# A referência de cobrança daquele ingresso: é ela que liga o ingresso à cobrança do gateway,
+# e é por ela que o X13 confere a entrega (ver `entregue_do_gateway`).
+referencia_do_ingresso() { # ingresso (id ou código)
+  consulta_ao_banco "select coalesce(referencia_pagamento, '-') from ingressos where id = '$1' or codigo = '$1';"
 }
 
 # Devolve "status gasto_ms" e NÃO chama `verificar`: isto é sempre usado dentro de `$( )`,
@@ -208,12 +232,17 @@ verificar_confirmacao() { # rótulo  "status gasto_ms"
 # O `entregue` do gateway: prova que a resposta tardia CHEGOU ao produto, e não só que o
 # ingresso continuou cancelado. Sem ele, um produto que nunca entregasse o callback passaria
 # no item X13 — deixaria o ingresso cancelado do mesmo jeito.
-entregue_do_gateway() { # final_do_cartao
+# A busca é pela REFERÊNCIA da cobrança daquele ingresso, não pelo final do cartão: o
+# gateway devolve a lista da mais recente para a mais antiga, então filtrar só pelo `0003` e
+# pegar a última pegaria a cobrança de um rerun anterior — já entregue — e o X13 passaria sem
+# provar nada sobre a compra T5 de agora. Sem referência ou sem cobrança, devolve "nenhuma
+# cobranca" e a verificação falha.
+entregue_do_gateway() { # referencia
   curl -s "$GW/cobrancas" | python3 -c '
 import json, sys
 alvo = sys.argv[1]
-cobrancas = [c for c in json.load(sys.stdin) if c.get("final_cartao") == alvo]
-print(str(cobrancas[-1]["entregue"]).lower() if cobrancas else "nenhuma cobranca")
+cobrancas = [c for c in json.load(sys.stdin) if c.get("referencia") == alvo]
+print(str(cobrancas[0]["entregue"]).lower() if cobrancas else "nenhuma cobranca")
 ' "$1"
 }
 
@@ -290,7 +319,7 @@ verificar "a vitrine responde" "200" "$(curl -s -o /dev/null -w '%{http_code}' "
 
 titulo "Passo 2 — A cria E1 (lotação 2, R\$ 100,00) sem publicar; fica fora da vitrine e da API"
 entrar "$JAR_A" ana.organizadora@catraca.dev organizador123
-MES_QUE_VEM=$(date -d "+1 month" +%Y-%m-%dT20:00)
+MES_QUE_VEM=$(data_daqui_a 31)
 E1=$(criar_evento "$JAR_A" "$NOME_E1" "$MES_QUE_VEM" "Bar do Zé" 2 "100,00")
 nota "E1 = $E1"
 verificar_contem "E1 nasce em rascunho" "Rascunho" "$(gestao "$JAR_A" "$E1")"
@@ -300,7 +329,7 @@ verificar_nao_contem "a listagem da API não mostra E1" "$E1" "$(api "$API/event
 # ------------------------------------------------------------------ passo 3
 
 titulo "Passo 3 — criar evento com a data de ontem é rejeitado"
-ONTEM=$(date -d "-1 day" +%Y-%m-%dT20:00)
+ONTEM=$(data_daqui_a -1)
 status=$(com_web_status "$JAR_A" -X POST "$WEB/organizador/eventos" \
   --data-urlencode "nome=Evento do Passado" --data-urlencode "inicio=$ONTEM" \
   --data-urlencode "local=Bar" --data-urlencode "lotacao=10" --data-urlencode "preco=10,00")
@@ -404,7 +433,7 @@ verificar_nao_contem "a lista de B não mostra E1" "$NOME_E1" \
   "$(curl -s -b "$JAR_B" "$WEB/organizador/eventos")"
 verificar "B no endereço direto de E1" "404" "$(com_web_status "$JAR_B" "$ENDERECO")"
 verificar_nao_contem "e a resposta não vaza o nome de E1" "$NOME_E1" "$(cat "$CORPO")"
-MES_QUE_VEM_B=$(date -d "+2 month" +%Y-%m-%dT20:00)
+MES_QUE_VEM_B=$(data_daqui_a 62)
 E2=$(criar_evento "$JAR_B" "$NOME_E2" "$MES_QUE_VEM_B" "Sala 2" 1 "20,00")
 publicar "$JAR_B" "$E2" >/dev/null
 verificar "compra de E2 pela API (C3)" "202" "$(api_post "$E2" 4000000000000001 c3@example.com)"
@@ -453,7 +482,9 @@ titulo "Passo 14 — a resposta tardia do gateway não ressuscita T5"
 nota "esperando 45 s desde a compra de T5..."
 while [ $((SECONDS - INICIO_T5)) -lt 45 ]; do sleep 3; done
 verificar "T5 continua cancelado" "cancelled" "$(status_do_ingresso "$T5")"
-verificar "a resposta tardia do 0003 foi entregue ao produto" "true" "$(entregue_do_gateway 0003)"
+REF_T5=$(referencia_do_ingresso "$T5")
+nota "referência da cobrança de T5: $REF_T5"
+verificar "a resposta tardia do 0003 foi entregue ao produto" "true" "$(entregue_do_gateway "$REF_T5")"
 P14=$(gestao "$JAR_A" "$E3")
 verificar_contem "a página de gestão de E3 diz Evento cancelado" "Evento cancelado" "$P14"
 verificar "painel de E3 Confirmados" "0" "$(painel "$P14" confirmados)"

@@ -7,7 +7,8 @@
 - **Consome:** identidade e sessão do organizador de **F2** (`exigir_organizador`,
   `exigir_evento_do_organizador`, `usuario_atual`); disponibilidade de vagas de **F4**
   (`vagas_ocupadas`), usada no ramo de R03 de `editar_evento`.
-- **Relações cobertas:** E01, E02, E06, E08, E11, E15 (itens X01, X02, X06, X08, X11, X15 abaixo).
+- **Relações cobertas:** E01, E02, E06, E08, E11, E15, E19, E20 (itens X01, X02, X06, X08, X11,
+  X15, X19, X20 abaixo).
 
 ## Pré-requisitos de ambiente
 
@@ -282,6 +283,43 @@ próprio (`$EC`, no X08).
   dono. Depende de F8 (onda 4). (R04, R12)
 - **Evidência a arquivar:** trecho de HTML da página.
 
+### X19 — E19 F4→F1 (a disponibilidade que F1 usa é a que F4 deriva)
+- **Comando / efeito observável:** (verificável a partir da **onda 2**, depois do merge de F4)
+  ```
+  # E1 publicado com lotação 3, uma compra CONFIRMADA (cartão 0001) e uma PENDENTE (cartão 0004, que
+  # fica pendente 30–40 s) — as duas ocupando vaga (R05). Rode dentro da janela da pendente.
+  psql_catraca "select count(*) from ingressos where evento_id='$E1' and status in ('pending','confirmed');"   # 2
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
+    --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
+    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=1' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
+  curl -s -b /tmp/catraca-f1-orgA.txt -X POST "$WEB/organizador/eventos/$E1/editar" \
+    --data-urlencode 'nome=Jazz no Porão' --data-urlencode 'inicio=2027-01-15T21:00' \
+    --data-urlencode 'local=Porão' --data-urlencode 'lotacao=2' --data-urlencode 'preco=100.00' -o /dev/null -w '%{http_code}\n'
+  psql_catraca "select lotacao from eventos where id='$E1';"                       # 2
+  ```
+- **Esperado:** `400` para a lotação 1 e `303` para a 2. O que prova a aresta não é a recusa — F1-C5 já a
+  cobre de forma sequencial —, e sim o **número**: são **duas** ocupadas porque a `pending` ocupa (R05), e
+  essa derivação é `vagas_ocupadas`, de **F4**. Se F1 contasse por si, a pendente não contaria e a lotação
+  1 passaria. Depende de F4 (onda 2). (R03, R05)
+- **Evidência a arquivar:** os dois códigos HTTP, a contagem de ocupadas e a lotação final.
+
+### X20 — E20 F1→F2 (a guarda de F2 recorta o evento pelo carregamento de F1)
+- **Comando / efeito observável:**
+  ```
+  # 1) evento de A, visto por B logado — e por A
+  curl -s -b /tmp/catraca-f1-orgB.txt "$WEB/organizador/eventos/$E1" -o /dev/null -w '%{http_code}\n'   # 404
+  curl -s -b /tmp/catraca-f1-orgB.txt "$WEB/organizador/eventos/$E1" | grep -c 'Jazz no Porão'          # 0
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/$E1" | grep -c 'name="nome"'            # ≥1
+  # 2) um evento que NÃO existe responde igual: é o mesmo caminho de "não achei"
+  curl -s -b /tmp/catraca-f1-orgA.txt "$WEB/organizador/eventos/evt_nao_existe" -o /dev/null -w '%{http_code}\n'   # 404
+  ```
+- **Esperado:** B, **logado**, recebe `404` — e **não** `403`, que denunciaria que o recurso existe —, sem o
+  nome do evento no corpo; A recebe o formulário. E o id inexistente responde **igual** ao evento de outro
+  organizador: é essa indistinção que mostra o caminho, a guarda de F2 carregando o evento com
+  `carregar_evento` de F1 e tratando "não é deste organizador" como "não existe". Depende de F2 (onda 1).
+  (R13, R04)
+- **Evidência a arquivar:** os quatro códigos/contagens.
+
 ## Mapa critério → item
 
 | Critério (PRD) | Item(ns) do contrato |
@@ -299,6 +337,8 @@ próprio (`$EC`, no X08).
 | X08 (E08 F1→F6) | X08 |
 | X11 (E11 F1→F7) | X11 |
 | X15 (E15 F1→F8) | X15 |
+| X19 (E19 F4→F1) | X19 |
+| X20 (E20 F1→F2) | X20 |
 
 ## Itens não verificáveis com comando
 

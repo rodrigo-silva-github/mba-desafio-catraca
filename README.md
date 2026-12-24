@@ -18,6 +18,13 @@ vendeu 112 ingressos. Este repositório é a segunda tentativa, com as regras va
 Pré-requisitos: **Docker** (com `docker compose`) e **Git**. Nada mais — nem Node, nem
 Python, nem arquivo `.env`. O runtime do produto vive na imagem.
 
+Uma exceção, dita para não surpreender: o `fluxo-do-avaliador.sh` é um roteiro de **host** e
+usa `python3` (só biblioteca padrão — ler o JSON do gateway, as datas do formulário e, quando
+existe, o banco pelo psycopg). Não usa `date -d` nem `%N` do GNU date, que o macOS não tem.
+Sem `python3` na máquina, o mesmo roteiro roda inteiro dentro do container, pelo alvo de
+testes (a linha do `pytest` em "Extras úteis" abaixo); `up.sh`, `down.sh` e `gates.sh` não
+dependem disso.
+
 ```bash
 git clone https://github.com/rodrigo-silva-github/mba-desafio-catraca.git
 cd mba-desafio-catraca
@@ -133,7 +140,7 @@ features de uma onda foram feitas ao mesmo tempo, e não uma depois da outra.
 | Onda | Feature | PR | Primeiro commit | Último commit |
 |---|---|---|---|---|
 | 1 | F1 | [#1](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/1) | `2769902` 20:42:48 | `9fdb122` 20:46:06 |
-| 1 | F2 | [#2](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/2) | `2e34e59` 20:41:29 | `bd74d0b` 20:44:35 |
+| 1 | F2 | [#2](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/2) | `2e34e59` 20:41:29 | `429468a` 20:44:35 |
 | 1 | F3 | [#3](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/3) | `1eec272` 20:43:01 | `055d945` 20:46:23 |
 | 3 | F5 | [#6](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/6) | `7c24bdc` 21:00:16 | `bce5d2d` 21:04:44 |
 | 3 | F6 | [#7](https://github.com/rodrigo-silva-github/mba-desafio-catraca/pull/7) | `f63261b` 21:00:02 | `e80cb34` 21:07:17 |
