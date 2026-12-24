@@ -422,11 +422,26 @@ def test_x05_aprovado_sai_de_pending_para_confirmed(
         linha = banco.um("select status from ingressos where id = %s", (ingresso_id,))
         return linha["status"] == "confirmed"
 
-    # O limite é de folga, não de precisão: no modo PADRÃO (o do avaliador) o gateway
-    # sorteia o atraso entre 2 s e 5 s para o final 0001, e ainda falta a volta do
-    # callback. Um limite de 5 s deixava o teste na borda e ele falhava de vez em
-    # quando sob carga — o que o teste afirma é a TRANSIÇÃO, não a latência.
+    # A espera é folgada de propósito: quem mede o teto do critério não é o relógio do
+    # teste — é o delta do banco, logo abaixo, que não tem a latência da sondagem.
+    # (O gateway simulado sorteia o atraso do `0001` entre 2 s e 4,5 s; o teto desconta
+    # a volta do callback.)
     esperar(confirmou, limite=15.0)
+
+    # X05: da criação do ingresso (a compra) até a resposta do gateway ser registrada.
+    # `criado_em` e `resposta_do_gateway_em` são `now()` do MESMO relógio (o do banco),
+    # então o delta é a latência real, sem depender de quando o teste olhou.
+    linha = banco.um(
+        "select status, criado_em, resposta_do_gateway_em from ingressos where id = %s",
+        (ingresso_id,),
+    )
+    assert linha["status"] == "confirmed"
+    latencia = (linha["resposta_do_gateway_em"] - linha["criado_em"]).total_seconds()
+    assert latencia <= 5.0, (
+        f"X05: o ingresso confirmou em {latencia * 1000:.0f} ms,"
+        " acima dos 5 000 ms do critério"
+    )
+
     total = banco.um(
         "select count(*) as n from ingressos where evento_id = %s and status = 'confirmed'",
         (evento,),
