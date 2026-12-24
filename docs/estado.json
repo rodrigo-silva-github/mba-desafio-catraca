@@ -1,7 +1,7 @@
 {
   "projeto": "Catraca",
   "descricao": "MVP de venda de ingressos para eventos pequenos, construído em modo agente sobre o brief da fundadora.",
-  "atualizadoEm": "2026-12-23T22:26:24Z",
+  "atualizadoEm": "2026-12-24T00:02:40Z",
   "branch": "main",
   "ondas": [
     {
@@ -55,9 +55,18 @@
         "itensAprovados": 33,
         "itensReprovados": 0,
         "pullRequest": 15
+      },
+      {
+        "id": "leva-3",
+        "commitAvaliado": "F1 em f90735c; F2 a F5 em 48dacb5; F6 a F8 em 618c546",
+        "features": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"],
+        "itensAprovados": 81,
+        "itensReprovados": 0,
+        "nota": "Rodada nascida do P1 da auditoria externa: os relatórios das duas levas anteriores atestavam commits anteriores às correções de contrato, e o brief pede o relatório mais recente aprovando os itens do contrato VIGENTE. Os oito relatórios anteriores continuam onde estavam — relatório não se edita.",
+        "pullRequest": 22
       }
     ],
-    "nota": "Nenhum item foi reprovado nas duas levas: 81 itens aprovados, 0 reprovados. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios contratos — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, um item autocontraditório. Nenhum era defeito do produto. Corrigidos nas PRs #14 e #17, cada comando corrigido rodado de verdade antes do commit."
+    "nota": "81 itens aprovados e 0 reprovados em cada uma das três levas. O que os avaliadores encontraram de mais valioso foram defeitos nos próprios CONTRATOS — comandos que não rodam como estão escritos, cookie jar em caminho fixo colidindo entre avaliadores paralelos, itens autocontraditórios, variável nunca definida. Nenhum era defeito do produto. Corrigidos em PRs de alcance (#14, #17, #20, #21), cada comando corrigido rodado de verdade antes do commit. A terceira rodada mostrou o mecanismo funcionando ao contrário também: a correção do contrato do F1 errou a raiz na primeira tentativa e a reavaliação reprovou dois itens — com o produto certo nos dois —, o que levou a uma correção nova e a uma terceira avaliação do F1."
   },
   "features": [
     {
@@ -67,8 +76,8 @@
       "status": "integrada",
       "branch": "feat/F1-eventos",
       "pullRequest": 1,
-      "relatorioMaisRecente": "17bbe0f",
-      "relatorios": ["features/F1-eventos/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F1-eventos/relatorios/2026-12-23-avaliacao.md", "features/F1-eventos/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F2",
@@ -77,8 +86,8 @@
       "status": "integrada",
       "branch": "feat/F2-contas",
       "pullRequest": 2,
-      "relatorioMaisRecente": "17bbe0f",
-      "relatorios": ["features/F2-contas/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F2-contas/relatorios/2026-12-23-avaliacao.md", "features/F2-contas/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F3",
@@ -87,8 +96,8 @@
       "status": "integrada",
       "branch": "feat/F3-pagamentos",
       "pullRequest": 3,
-      "relatorioMaisRecente": "17bbe0f",
-      "relatorios": ["features/F3-pagamentos/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F3-pagamentos/relatorios/2026-12-23-avaliacao.md", "features/F3-pagamentos/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F4",
@@ -97,8 +106,8 @@
       "status": "integrada",
       "branch": "feat/F4-vagas-e-compra",
       "pullRequest": 5,
-      "relatorioMaisRecente": "17bbe0f",
-      "relatorios": ["features/F4-vagas-e-compra/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F4-vagas-e-compra/relatorios/2026-12-23-avaliacao.md", "features/F4-vagas-e-compra/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F5",
@@ -107,8 +116,8 @@
       "status": "integrada",
       "branch": "feat/F5-api-parceiros",
       "pullRequest": 6,
-      "relatorioMaisRecente": "3349633",
-      "relatorios": ["features/F5-api-parceiros/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F5-api-parceiros/relatorios/2026-12-23-avaliacao.md", "features/F5-api-parceiros/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F6",
@@ -117,8 +126,8 @@
       "status": "integrada",
       "branch": "feat/F6-checkin",
       "pullRequest": 7,
-      "relatorioMaisRecente": "3349633",
-      "relatorios": ["features/F6-checkin/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F6-checkin/relatorios/2026-12-23-avaliacao.md", "features/F6-checkin/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F7",
@@ -127,8 +136,8 @@
       "status": "integrada",
       "branch": "feat/F7-cancelamento",
       "pullRequest": 9,
-      "relatorioMaisRecente": "3349633",
-      "relatorios": ["features/F7-cancelamento/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F7-cancelamento/relatorios/2026-12-23-avaliacao.md", "features/F7-cancelamento/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     },
     {
       "id": "F8",
@@ -137,8 +146,8 @@
       "status": "integrada",
       "branch": "feat/F8-painel",
       "pullRequest": 10,
-      "relatorioMaisRecente": "3349633",
-      "relatorios": ["features/F8-painel/relatorios/2026-12-23-avaliacao.md"]
+      "relatorioMaisRecente": "147ea69",
+      "relatorios": ["features/F8-painel/relatorios/2026-12-23-avaliacao.md", "features/F8-painel/relatorios/2026-12-23-avaliacao-rodada-3.md"]
     }
   ],
   "pullRequestsDeAlcance": [
@@ -183,6 +192,24 @@
       "branch": "fix/contratos-apos-avaliacao-2",
       "titulo": "docs(contratos): corrigir a segunda rodada de defeitos de contrato (F5 a F8)",
       "nota": "Segunda rodada: `curl -sL -X POST` devolvendo 405 no check-in, `where codigo='C1'` usando o nome da variável como literal, X13 contraditório em F7, comandos de shell de F5-C1 e F5-C5, F8-C1 que virava no-op depois do fluxo, e o estado de partida (E1, E3, C1) que nenhum contrato definia."
+    },
+    {
+      "numero": 19,
+      "branch": "fix/auditoria-externa",
+      "titulo": "fix(concorrência): R03 e R11 sob corrida, e a medição que o critério cobra",
+      "nota": "Achados da auditoria externa, conferidos um a um. Dois riscos de concorrência foram REPRODUZIDOS antes de corrigidos, com teste determinístico: R03 (a edição contava as vagas sem trava e gravava depois — '4 vagas ocupadas com lotação 3') e R10/R11 (o check-in marcava como usado um ingresso que o cancelamento havia estornado, e dizia 'Entrada liberada'). A edição passou a tomar a mesma trava `FOR UPDATE` da linha do evento que a compra e o cancelamento já tomavam; a gravação do check-in passou a exigir `status = confirmed` e a reaplicar a ordem de R10 quando não grava. As duas corridas viraram teste permanente. Junto: X05/F7-C2 passaram a medir o tempo (era espera com teto folgado), X13 passou a exigir `entregue: true` do gateway, F1-C7 passou a abrir o rascunho, e o gateway simulado desconta 0,5 s do teto da faixa curta para a volta do callback caber nos 5 s de R08."
+    },
+    {
+      "numero": 20,
+      "branch": "fix/contratos-rodada-3",
+      "titulo": "docs(contratos): fechar os defeitos que a terceira rodada de avaliação encontrou",
+      "nota": "Quatro defeitos de contrato, nenhum do produto: F1 usava `$E1` e `$DRAFT` sem nunca defini-los e o X06 publicava o rascunho que o X11 exigia em `draft`; F2 tirava o id do `redirect_url` do 303, que traz `?recado=…` no fim; F3 chamava `status_do_ingresso`, ajudante que o contrato não define (erro meu, da PR #19); e o `$E1` do F5 nascia com lotação 2 para três compras. Também entrou o passo 0 do AGENTS.md, sobre a chave mascarada pelo visor."
+    },
+    {
+      "numero": 21,
+      "branch": "fix/f1-contrato-estado",
+      "titulo": "docs(contrato F1): quem cria o `$E1` é o F1-C1",
+      "nota": "A correção do F1 na PR #20 errou a raiz: criava um `$E1` já publicado e com o mesmo nome do evento do F1-C1. O `$E1` é criado pelo próprio F1-C1 (rascunho) e publicado pelo F1-C4 — os itens dependem da ordem do documento. A reavaliação reprovou F1-C1 (contagens viam o clone) e F1-C4 (`400` em vez de `303`), ambos com o produto correto; o avaliador provou o produto por outro caminho. Corrigido, o F1 foi reavaliado: 13/13."
     }
   ],
   "artefatos": {

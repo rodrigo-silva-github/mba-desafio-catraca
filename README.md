@@ -230,8 +230,9 @@ o encontro delas que derrubou a primeira tentativa do produto.
 Ferramenta usada nesta entrega: **Hermes Agent** (subagentes de contexto isolado); o
 modelo de cada execução está no cabeçalho do relatório correspondente.
 
-**O que saiu das duas rodadas.** Oito features, **81 itens de contrato avaliados, 0
-reprovados** — a leva de F1 a F4 contra `354bbaf`, a de F5 a F8 contra `bc070c9`. O achado
+**O que saiu das avaliações.** Oito features, **81 itens de contrato avaliados, 0
+reprovados** em **cada uma das três rodadas**: a leva 1 (F1 a F4, contra `354bbaf`), a leva 2
+(F5 a F8, contra `bc070c9`) e a **terceira rodada**, contra os contratos vigentes. O achado
 mais útil não foi defeito do produto, foi defeito dos **próprios contratos**, que os
 avaliadores encontraram porque os executaram como um estranho executaria. Um deles vale
 como exemplo, porque era invisível lendo o contrato: os comandos gravavam a sessão em
@@ -246,7 +247,13 @@ porta respondendo e nenhum container do projeto vivo. Um terceiro momento veio d
 a auditoria externa: os defeitos de produto que ela levantara foram **reproduzidos** antes
 de corrigidos, e as lacunas de verificação dos contratos foram fechadas — está em
 [`docs/evidencias/auditoria-externa-validada.md`](docs/evidencias/auditoria-externa-validada.md).
-As saídas cruas das duas levas de
+A **terceira rodada de avaliação** nasceu do achado mais consequente da auditoria: os
+relatórios existentes atestavam commits anteriores às correções de contrato, e a regra do
+brief pede o relatório mais recente aprovando o contrato **vigente**. Rodou com oito
+avaliadores de contexto vazio, um por feature, e o mesmo mecanismo funcionou ao contrário
+também: a correção do contrato do F1 errou na primeira tentativa, a reavaliação reprovou dois
+itens — com o produto certo nos dois — e isso gerou correção nova e terceira avaliação do F1.
+As saídas cruas das levas de
 avaliação e dessa verificação estão em
 [`docs/evidencias/avaliacao-e-verificacao-final.md`](docs/evidencias/avaliacao-e-verificacao-final.md).
 
