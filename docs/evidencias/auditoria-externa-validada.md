@@ -133,36 +133,51 @@ contexto vazio, cada um executando o contrato vigente da sua feature, item por i
 o commit final, e escrevendo um relatório novo. Os relatórios anteriores **não foram
 tocados** — continuam descrevendo o que avaliaram, que é o que os faz honestos.
 
-Correção: uma **terceira rodada de avaliação**, com oito avaliadores independentes de
-contexto vazio, cada um executando o contrato vigente da sua feature, item por item, contra
-o commit final, e escrevendo um relatório novo. Os relatórios anteriores **não foram
-tocados** — continuam descrevendo o que avaliaram, que é o que os faz honestos.
-
-Os oito relatórios estão em `features/F1..F8/relatorios/2026-12-23-avaliacao-rodada-3.md`.
+Os oito relatórios estão em `features/F1..F8/relatorios/2026-12-23-avaliacao-rodada-3.md` e
+cobrem **81 de 81 itens** dos contratos vigentes — a mesma contagem das rodadas anteriores —
+com **zero reprovados**. Cada um declara o commit que avaliou: F1 em `f90735c`, F2 a F5 em
+`48dacb5`, F6 a F8 em `618c546`. Os três são ancestrais do commit final, e os contratos de
+F6, F7 e F8 não mudaram desde então; os de F1, F2, F3 e F5 mudaram, e é por isso que os
+quatro foram reavaliados **depois** da correção (abaixo).
 
 A rodada 3 também fez o que uma rodada de avaliação deve fazer: **achou defeitos de
 contrato**. Ela não os consertou — quem conserta é quem implementa, e avaliador que conserta
 deixa de ser avaliador. Os quatro que se confirmaram:
 
-- **F1:** o contrato usava `$E1` e `$DRAFT` sem **nunca definir** nenhum dos dois (é o único
-  contrato sem seção de estado de partida). Além disso o X06 **publica** o `$DRAFT` e o X11
-  exige o **mesmo** evento em `draft` — os dois itens se contradiziam. Agora o contrato tem
-  estado de partida e o X11 usa um rascunho próprio.
+- **F1:** o contrato usava `$E1` e `$DRAFT` sem **nunca definir** nenhum dos dois — é o único
+  contrato sem seção de estado de partida. Além disso o X06 **publica** o `$DRAFT` e o X11
+  exige o **mesmo** evento em `draft`: os dois itens se contradiziam. E o X08 usava um `$EC`
+  que ninguém definia, o que obrigou o avaliador a improvisar.
 - **F2:** o estado de partida mandava tirar o id do evento do `redirect_url` do 303, que traz
-  `?recado=…` no fim — o `$E1` ia contaminado e o comando seguinte falhava. Agora o corte da
-  query está no comando.
+  `?recado=…` no fim — o `$E1` ia contaminado e o comando seguinte falhava.
 - **F3:** o item X05 chamava um ajudante (`status_do_ingresso`) que o contrato não define —
-  erro meu, introduzido na correção do X05 desta própria auditoria. Trocado por
-  `status_ticket`, que é o que o contrato define.
+  **erro meu**, introduzido na correção do X05 desta própria auditoria. Trocado por
+  `status_ticket`.
 - **F5:** o `$E1` nascia com lotação 2, mas **três** itens compram nele (F5-C2, F5-C6 e X07) e
-  o F5-C6(d) ainda cancela o evento — o contrato não fechava na ordem escrita. Agora o `$E1`
-  nasce com lotação 3 e a ordem dos itens que tocam o `$E1` está explícita.
+  o F5-C6(d) ainda cancela o evento — o contrato não fechava na ordem escrita.
 
 Como essas correções mudam o contrato dessas quatro features, os relatórios de F1, F2, F3 e
-F5 seriam **invalidados** por elas — e é por isso que os quatro foram avaliados outra vez,
-depois da correção. F6, F7 e F8 não tiveram correção nenhuma e os relatórios deles valem como
-estão. (O F4 precisou de uma rodada nova de qualquer forma: o primeiro avaliador morreu no
-meio e não chegou a escrever o relatório.)
+F5 seriam **invalidados** por elas — e é por isso que os quatro foram avaliados outra vez
+depois da correção, junto com o F4 (que precisou de rodada nova de qualquer forma: o primeiro
+avaliador morreu no meio e não chegou a escrever o relatório). F6, F7 e F8 não tiveram
+correção nenhuma e os relatórios deles valem como estão.
+
+**E a correção do F1 errou na primeira tentativa.** Ao fechar o achado acima eu acrescentei ao
+contrato do F1 um estado de partida que criava um `$E1` **já publicado** e com o **mesmo nome**
+do evento do F1-C1. O `$E1`, porém, é o evento que o **próprio F1-C1 cria** (rascunho) e que o
+**F1-C4 publica** — os itens dependem da ordem do documento. A reavaliação pegou os dois
+efeitos e reprovou dois itens, corretamente:
+
+- **F1-C1** — as contagens do próprio item (o `grep` da vitrine e o `jq` da API, que esperam
+  `0`) devolviam `1`, por causa do evento clonado.
+- **F1-C4** — `400` em vez de `303`, porque o `$E1` já estava publicado. O `400` é o
+  comportamento **correto** do produto.
+
+O avaliador ainda provou o produto por outro caminho (nome único → `draft`, vitrine `0`, API
+`0`; rascunho fresco → `303` → `published`), o que mostra que o defeito era do contrato, não do
+produto. A raiz foi corrigida e o F1 reavaliado uma terceira vez: **13 de 13, zero
+reprovados**. Nesses dois itens o produto nunca esteve errado — o contrato é que o fazia
+reprovar.
 
 ## Verificações executadas nesta validação
 
