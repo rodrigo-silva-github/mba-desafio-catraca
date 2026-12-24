@@ -212,3 +212,7 @@ se obteve aqui; as contagens subiram porque a suíte ganhou os dois testes de co
 O parecer diz que o fluxo "prova a transição, não a latência". Estava certo e a frase era
 minha: o próprio contrato antigo admitia isso por escrito. O que mudou não foi a conclusão do
 auditor — foi a verificação, que passou a medir o que o critério cobra.
+
+> **Nota de 2026-12-24.** A contagem de itens citada acima é a daquele momento (81). Depois dela,
+> a auditoria integral acrescentou os critérios X19 e X20, o entregável passou a **85** posições de
+> item, e a **quarta rodada** de avaliação fechou com 85 aprovados e 0 reprovados.

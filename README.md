@@ -250,9 +250,12 @@ tempo sobrescreviam o cookie uns dos outros. O sintoma apareceu como "a sessão 
 valer" no meio da avaliação, e podia muito bem ter sido lido como defeito de produto.
 Corrigidos nas PRs #14 e #17, cada comando corrigido rodado de verdade antes do commit.
 
-Depois do último merge, o fluxo foi rodado do zero, a partir de um clone limpo: **92
-verificações, 0 falhas**; gates verdes (lint + 151 testes); e, depois de derrubar, nenhuma
-porta respondendo e nenhum container do projeto vivo. Um terceiro momento veio depois, com
+Depois do último merge, o fluxo foi rodado do zero, a partir de um clone limpo (`git clone` e
+`./scripts/up.sh`, com as portas movidas — `WEB_PORT=8300` — para exercitar o caminho das
+variáveis): **92 verificações, 0 falhas**, com o X13 provando pela referência exata da cobrança.
+Os gates rodaram **duas vezes** em modo rápido, com três laços de CPU ocupando a máquina de 8
+núcleos (carga 5,8–7,6 no início de cada uma): **151 testes** nas duas, em 3:30 e 3:31. E, depois
+de derrubar, nenhuma porta respondendo e nenhum container do projeto vivo. Um terceiro momento veio depois, com
 a auditoria externa: os defeitos de produto que ela levantara foram **reproduzidos** antes
 de corrigidos, e as lacunas de verificação dos contratos foram fechadas — está em
 [`docs/evidencias/auditoria-externa-validada.md`](docs/evidencias/auditoria-externa-validada.md).
@@ -266,13 +269,29 @@ As saídas cruas das levas de
 avaliação e dessa verificação estão em
 [`docs/evidencias/avaliacao-e-verificacao-final.md`](docs/evidencias/avaliacao-e-verificacao-final.md).
 
+A **quarta rodada** veio da auditoria integral, que levantou sete pendências — entre elas duas
+arestas que o PRD não declarava (F1→F4 e F2→F1) e três comandos de contrato que não observavam o
+que prometiam. Todas corrigidas na PR #25, com dois critérios novos (X19 e X20) e a medição do X05
+definida pelo intervalo que o produto persiste (`resposta_do_gateway_em − criado_em`). A rodada
+rodou com oito avaliadores de contexto vazio, em worktrees isolados, e fechou com **85 itens
+aprovados, 0 reprovados**. F1 e F4 foram avaliados duas vezes: os dois critérios novos tinham sido
+escritos no fim do contrato sem criarem o evento que a própria pré-condição pedia, e o evento que
+eles usavam já havia sido cancelado ou estava em outra lotação — o produto estava certo nas duas
+vezes, e a correção (PRs #26 e #27) gerou a rodada 5, com o mesmo veredito e agora rodando ao pé
+da letra. Está em
+[`docs/evidencias/auditoria-integral-validada.md`](docs/evidencias/auditoria-integral-validada.md).
+
 ### Sobre o harness
 
 Três comandos, nenhum passo manual ([ADR 0005](docs/adr/0005-modos-do-harness.md)): o
 **modo padrão** (`GATEWAY_SPEED=normal`) segue a tabela de atrasos do brief e é o que o
 avaliador usa; os **gates** sobem um ambiente isolado (projeto, portas e volumes
 próprios) com o gateway em **modo rápido** — que divide o atraso por 10 e **não muda
-nenhum veredicto** — e derrubam esse ambiente no fim, inclusive quando falham.
+nenhum veredicto** — e derrubam esse ambiente no fim, inclusive quando falham. O passo do fluxo
+que observa a resposta tardia do cartão `0003` compra o cartão **rápido** primeiro, espera a
+confirmação dele e só então compra o lento, cancelando em seguida: o intervalo entre a compra
+lenta e o cancelamento passa a ser de uma requisição, e não do tempo que a máquina leva para
+confirmar o outro ingresso — é o que mantém o gate determinístico com o atraso comprimido.
 
 ---
 
